@@ -11,11 +11,13 @@ case "$app" in
 esac
 check=false
 wslg=false
+restart=false
 start_args=()
 for option in "${@:2}"; do
     case "$option" in
         --check) check=true ;;
         --wslg) wslg=true ;;
+        --restart) [[ "$app" == claude ]] || exit 2; restart=true ;;
         --apply) [[ "$app" == prepare ]] || exit 2; start_args=(--apply) ;;
         *) printf 'Unknown option: %s\n' "$option" >&2; exit 2 ;;
     esac
@@ -104,6 +106,9 @@ if [[ "$app" != terminal && "$app" != prepare ]]; then
         { printf '%s is missing. Add its package in workbench.local.toml and rerun Setup.cmd.\n' "${command[0]}" >&2; exit 1; }
 fi
 if "$check" || [ "$app" = prepare ]; then exit 0; fi
+if "$restart"; then
+    docker exec -i "$browser" bash -s < "$launcher_dir/Stop-Claude-Desktop.sh"
+fi
 if [ "$app" = terminal ]; then
     docker exec -it "$browser" /bin/bash
     exit

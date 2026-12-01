@@ -43,6 +43,8 @@
 5. **打开项目。** 在 **Claude (Docker) → Code** 选择容器中的项目目录。使用默认共享时，Windows 共享目录下的 `demo` 对应 `/export/demo`。已有仓库可以留在原位置，用下方的配置添加映射。需要网页授权时，从开始菜单打开 **Firefox (Docker)**，它会使用同一网关。
 6. **下次继续。** 保存工作并正常退出应用。下次从开始菜单打开时会按需启动 Docker Desktop、复用应用容器。选择同一个项目目录即可接续本地 Code 会话。
 
+**Claude 在后台运行，窗口却打不开？** 保存手头的工作，双击本地仓库里的 [Restart-Claude.cmd](direct/desktop/Restart-Claude.cmd)，按 **Y**。它会在现有容器中重启 Claude Desktop，应用里正在执行的 Claude Code 任务可能会中断。
+
 ## ⚙️ 自定义
 
 安装前把 [workbench.example.toml](workbench.example.toml) 复制为 `workbench.local.toml`。用 `packages` 选择应用和开发工具，用 `[[shares]]` 将任意已有 Windows 项目目录绑定到容器，并用 `read_only` 控制写入权限。例如可以让 Claude 修改 `D:\Research`，同时只读访问 `D:\Datasets`。显式指定共享清单会替代默认的 `/export` 映射。修改配置后重新运行 `Setup.cmd`。

@@ -43,6 +43,8 @@ Edit a repository in your Windows editor, ask Claude Code to run tests against t
 5. **Open a project.** Use **Claude (Docker)** → Code and select the container project directory. With default sharing, a repo named `demo` inside the Windows folder printed by Setup appears at `/export/demo`. To work on a repo in its original location, configure a share below. Open **Firefox (Docker)** for browser authorization through the same gateway.
 6. **Resume later.** Save your work and quit the apps. The Windows shortcuts start Docker Desktop when needed and reuse the app container. Reopen the same project directory to resume its local Code sessions.
 
+**Claude running but no window?** After saving active work, double-click [Restart-Claude.cmd](direct/desktop/Restart-Claude.cmd) in your local checkout and press **Y**. It restarts Claude Desktop inside the existing container. Active Claude Code tasks in the app may be interrupted.
+
 ## ⚙️ Customize
 
 Copy [workbench.example.toml](workbench.example.toml) to `workbench.local.toml`. Set `packages` to choose apps and Debian tools, `workdir` to choose the starting directory, and `shares` to map Windows folders into the container. For example, give Claude write access to `D:\Research` and read-only access to `D:\Datasets`. An explicit share list replaces the default `/export` mapping. Run `Setup.cmd` again to apply changes.
