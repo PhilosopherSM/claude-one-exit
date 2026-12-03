@@ -30,16 +30,16 @@ Edit a repository in your Windows editor, ask Claude Code to run tests against t
 ## 🚀 First session with the direct edition
 
 1. **Prepare Windows.** Install Docker Desktop and an Ubuntu 24.04 WSL 2 distribution named `Ubuntu` with WSLg. Enable Ubuntu under Docker Desktop → Settings → Resources → WSL integration. Have an approved Tailscale exit node available.
-2. **Choose the regional settings.** Extract or clone the repository to a permanent folder. Copy `workbench.example.toml` to `workbench.local.toml`. Enter the exit node's IANA timezone and your preferred UTF-8 locale. For a neutral starting configuration, place these settings before any `[[shares]]` sections.
+2. **Choose the regional settings.** Extract or clone the repository to a permanent folder. Copy `workbench.example.toml` to `workbench.local.toml`. To override the defaults, enter your preferred IANA time zone and UTF-8 locale before the first `[[shares]]` section.
 
    ```toml
-   timezone = "Etc/UTC"
+   timezone = "America/New_York"
    locale = "C.UTF-8"
    ```
 
-   These values are set manually. A Tailscale address alone cannot determine the owner's preferred language. The defaults are UTC and `C.UTF-8`. Review both values whenever you switch exits.
+   Omit `timezone` to use New York time, including daylight saving time.
 3. **Install.** Double-click [Setup.cmd](Setup.cmd). Complete the Tailscale sign-in when prompted and enter the exit node's **Tailscale IPv4 address** from the displayed list. Setup builds the app image, creates its storage, and prints the shared Windows folder.
-4. **Verify.** From Windows Start open **Terminal (Docker)**. Run `date '+%Z %z'`, `printenv LANG`, and `locale charmap`. With the example above, expect UTC +0000, `C.UTF-8` and `UTF-8`. Run `curl -4 -fsS https://api.ipify.org` and compare the result with the public IPv4 independently observed at your exit.
+4. **Verify.** From Windows Start open **Terminal (Docker)**. Run `date '+%Z %z'`, `printenv LANG`, and `locale charmap`. With the example above, expect EST -0500 in winter or EDT -0400 in summer, `C.UTF-8` and `UTF-8`. Run `curl -4 -fsS https://api.ipify.org` and compare the result with the public IPv4 independently observed at your exit.
 5. **Open a project.** Use **Claude (Docker)** → Code and select the container project directory. With default sharing, a repo named `demo` inside the Windows folder printed by Setup appears at `/export/demo`. To work on a repo in its original location, configure a share below. Open **Firefox (Docker)** for browser authorization through the same gateway.
 6. **Resume later.** Save your work and quit the apps. The Windows shortcuts start Docker Desktop when needed and reuse the app container. Reopen the same project directory to resume its local Code sessions.
 
@@ -47,7 +47,7 @@ Edit a repository in your Windows editor, ask Claude Code to run tests against t
 
 The **Claude (Docker)** shortcut now checks for a visible window and offers to restart Claude if the window fails to appear.
 
-**Upgrading an existing installation:** Save your work, pull the update, then run `Setup.cmd` to rebuild the app image with GNOME Keyring. The launcher unlocks the persistent keyring using your Windows account (DPAPI). Claude may still request a fresh sign-in. To use US Central time with daylight saving, set `timezone = "America/Chicago"` in `workbench.local.toml` before running Setup.
+**Upgrading an existing installation:** Save your work, pull the update, then run `Setup.cmd` to rebuild the app image with GNOME Keyring. The launcher unlocks the persistent keyring using your Windows account (DPAPI). Claude may still request a fresh sign-in.
 
 ## ⚙️ Customize
 

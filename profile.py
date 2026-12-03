@@ -51,7 +51,7 @@ def render(config):
             volumes.append(bind(source, target, ro))
     if workdir not in {"/workspace", "/home/node", *(v["target"] for v in volumes)}:
         raise ValueError("workdir must be /workspace, /home/node or a configured mount")
-    timezone = config.get("timezone", "Etc/UTC")
+    timezone = config.get("timezone", "America/New_York")
     try:
         ZoneInfo(timezone)
     except (ValueError, TypeError, ZoneInfoNotFoundError) as exc:

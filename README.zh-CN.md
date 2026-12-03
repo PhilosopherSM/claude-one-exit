@@ -30,16 +30,16 @@
 ## 🚀 直连模式首次使用
 
 1. **准备 Windows。** 安装 Docker Desktop 和名为 `Ubuntu` 的 Ubuntu 24.04 WSL 2 发行版，启用 WSLg。在 Docker Desktop → Settings → Resources → WSL integration 勾选 Ubuntu，并准备一台已获批准的 Tailscale 出口节点。
-2. **设置出口所在地的时区和所需语言。** 把仓库解压或克隆到固定目录，将 `workbench.example.toml` 复制为 `workbench.local.toml`。以下为默认示例，写在第一个 `[[shares]]` 前。
+2. **选择时区和语言。** 把仓库解压或克隆到固定目录，将 `workbench.example.toml` 复制为 `workbench.local.toml`。以下为默认示例，写在第一个 `[[shares]]` 前。
 
    ```toml
-   timezone = "Etc/UTC"
+   timezone = "America/New_York"
    locale = "C.UTF-8"
    ```
 
-   这两项由你按实际节点填写。一个 Tailscale 地址无法确定使用者喜欢哪种语言。默认是 UTC 和 `C.UTF-8`，切换出口后请同步检查这两项。
+   省略 `timezone` 时使用纽约时间，自动切换夏令时。也可以填入自己偏好的 IANA 时区。
 3. **安装。** 双击 [Setup.cmd](Setup.cmd)，按提示完成 Tailscale 登录，输入列表里目标出口的 **Tailscale IPv4 地址**。安装器会构建应用镜像、准备持久卷，并打印 Windows 共享目录。
-4. **验证。** 在开始菜单打开 **Terminal (Docker)**，依次运行 `date '+%Z %z'`、`printenv LANG` 和 `locale charmap`。按上例配置，应显示 UTC +0000、`C.UTF-8` 和 `UTF-8`。运行 `curl -4 -fsS https://api.ipify.org`，将结果和在出口端独立查到的公网 IPv4 比对。
+4. **验证。** 在开始菜单打开 **Terminal (Docker)**，依次运行 `date '+%Z %z'`、`printenv LANG` 和 `locale charmap`。按上例配置，时区应显示冬季 EST -0500 或夏季 EDT -0400，后两项应显示`C.UTF-8` 和 `UTF-8`。运行 `curl -4 -fsS https://api.ipify.org`，将结果和在出口端独立查到的公网 IPv4 比对。
 5. **打开项目。** 在 **Claude (Docker) → Code** 选择容器中的项目目录。使用默认共享时，Windows 共享目录下的 `demo` 对应 `/export/demo`。已有仓库可以留在原位置，用下方的配置添加映射。需要网页授权时，从开始菜单打开 **Firefox (Docker)**，它会使用同一网关。
 6. **下次继续。** 保存工作并正常退出应用。下次从开始菜单打开时会按需启动 Docker Desktop、复用应用容器。选择同一个项目目录即可接续本地 Code 会话。
 
@@ -47,7 +47,7 @@
 
 **Claude (Docker)** 快捷方式会检查窗口是否出现。如果后台运行却没有窗口，可以按提示单独重启 Claude。
 
-**升级已有安装：** 保存工作，拉取更新，再运行 `Setup.cmd`，将 GNOME Keyring 安装到应用镜像。启动器通过当前 Windows 账户的 DPAPI 自动解锁持久化密钥环。Claude 仍可能要求重新登录。需要使用随夏令时切换的美国中部时间时，在运行安装程序前把 `workbench.local.toml` 中的时区设为 `timezone = "America/Chicago"`。
+**升级已有安装：** 保存工作，拉取更新，再运行 `Setup.cmd`，将 GNOME Keyring 安装到应用镜像。启动器通过当前 Windows 账户的 DPAPI 自动解锁持久化密钥环。Claude 仍可能要求重新登录。
 
 ## ⚙️ 自定义
 
