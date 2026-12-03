@@ -45,6 +45,10 @@ Edit a repository in your Windows editor, ask Claude Code to run tests against t
 
 **Claude running but no window?** After saving active work, double-click [Restart-Claude.cmd](direct/desktop/Restart-Claude.cmd) in your local checkout and press **Y**. It restarts Claude Desktop inside the existing container. Active Claude Code tasks in the app may be interrupted.
 
+The **Claude (Docker)** shortcut now checks for a visible window and offers to restart Claude if the window fails to appear.
+
+**Upgrading an existing installation:** Save your work, pull the update, then run `Setup.cmd` to rebuild the app image with GNOME Keyring. The launcher unlocks the persistent keyring using your Windows account (DPAPI). Claude may still request a fresh sign-in. To use US Central time with daylight saving, set `timezone = "America/Chicago"` in `workbench.local.toml` before running Setup.
+
 ## ⚙️ Customize
 
 Copy [workbench.example.toml](workbench.example.toml) to `workbench.local.toml`. Set `packages` to choose apps and Debian tools, `workdir` to choose the starting directory, and `shares` to map Windows folders into the container. For example, give Claude write access to `D:\Research` and read-only access to `D:\Datasets`. An explicit share list replaces the default `/export` mapping. Run `Setup.cmd` again to apply changes.

@@ -106,6 +106,15 @@ if [[ "$app" != terminal && "$app" != prepare ]]; then
         { printf '%s is missing. Add its package in workbench.local.toml and rerun Setup.cmd.\n' "${command[0]}" >&2; exit 1; }
 fi
 if "$check" || [ "$app" = prepare ]; then exit 0; fi
+if [[ "$app" == claude ]]; then
+    docker exec "$browser" test -x /usr/bin/gnome-keyring-daemon || {
+        echo 'Save your work and rerun Setup.cmd to install the Claude Desktop keyring.' >&2
+        exit 1
+    }
+    /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile \
+        -File "$(wslpath -w "$launcher_dir/Unlock-Claude-Keyring.ps1")" -Container "$browser"
+    command+=(--password-store=gnome-libsecret)
+fi
 if "$restart"; then
     docker exec -i "$browser" bash -s < "$launcher_dir/Stop-Claude-Desktop.sh"
 fi

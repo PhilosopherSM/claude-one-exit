@@ -6,7 +6,7 @@ RUN set -eu; set -f; \
     apt-get update; \
     apt-get install -y --no-install-recommends ca-certificates curl dbus fonts-liberation; \
     case " $WORKBENCH_PACKAGES " in *" claude-desktop "*) \
-        apt-get install -y --no-install-recommends gpg; \
+        apt-get install -y --no-install-recommends gpg gnome-keyring libsecret-tools dbus-bin; \
         key=/usr/share/keyrings/claude-desktop-archive-keyring.asc; \
         curl -fsSL -o "$key" https://downloads.claude.ai/claude-desktop/key.asc; \
         gpg --batch --show-keys --with-colons "$key" | awk -F: '$1=="pub"{n++} $1=="fpr" && $10=="31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"{ok=1} END{exit !(n==1 && ok)}'; \

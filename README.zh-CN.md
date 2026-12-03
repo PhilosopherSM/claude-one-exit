@@ -45,6 +45,10 @@
 
 **Claude 在后台运行，窗口却打不开？** 保存手头的工作，双击本地仓库里的 [Restart-Claude.cmd](direct/desktop/Restart-Claude.cmd)，按 **Y**。它会在现有容器中重启 Claude Desktop，应用里正在执行的 Claude Code 任务可能会中断。
 
+**Claude (Docker)** 快捷方式会检查窗口是否出现。如果后台运行却没有窗口，可以按提示单独重启 Claude。
+
+**升级已有安装：** 保存工作，拉取更新，再运行 `Setup.cmd`，将 GNOME Keyring 安装到应用镜像。启动器通过当前 Windows 账户的 DPAPI 自动解锁持久化密钥环。Claude 仍可能要求重新登录。需要使用随夏令时切换的美国中部时间时，在运行安装程序前把 `workbench.local.toml` 中的时区设为 `timezone = "America/Chicago"`。
+
 ## ⚙️ 自定义
 
 安装前把 [workbench.example.toml](workbench.example.toml) 复制为 `workbench.local.toml`。用 `packages` 选择应用和开发工具，用 `[[shares]]` 将任意已有 Windows 项目目录绑定到容器，并用 `read_only` 控制写入权限。例如可以让 Claude 修改 `D:\Research`，同时只读访问 `D:\Datasets`。显式指定共享清单会替代默认的 `/export` 映射。修改配置后重新运行 `Setup.cmd`。
