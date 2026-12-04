@@ -21,6 +21,8 @@ Edit a repository in your Windows editor, ask Claude Code to run tests against t
 
 ## Desktop fixes
 
+- **App icons on the Windows taskbar.** On WSLg 1.0.71, Claude’s running window showed its orange app icon with the WSL badge and maximized to the monitor’s work area with shadow remoting enabled. This optional setup includes Ubuntu app registration and a Weston patch for dotted app IDs. [Setup and verification](docs/display.md#taskbar-icons)
+
 - **Windows IME punctuation.** The optional WSLg input bridge can forward punctuation typed directly in a Claude draft, including multi-character commits such as `……`. [Patch, build notes and test status](docs/display.md#windows-ime)
 
 - **Cursor alignment on scaled displays.** The optional Weston patch scales the cursor image and its click point together. This fixes an offset that made it easy to miss small controls such as an attachment’s close button. We verified the arrow and magnifier at 200% display scaling. [Patch and measurements](docs/display.md)

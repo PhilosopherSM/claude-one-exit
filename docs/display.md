@@ -11,6 +11,15 @@
 | 截图 | [Windows 桥接脚本](../gnome-wslg/Bridge-Claude-Screenshot.ps1) 在目标窗口获得焦点时，将 Windows 剪贴板图片在内存转成 PNG 并交给 WSLg。Snipaste 保留自己的截图键。历史验证读取到有效 PNG，附件预览应在具体客户端验收 |
 | 指针热点 | [Weston 补丁](../patches/weston-hotspot.patch) 将热点按图像缓冲变换和当前输出的缩放换算。WSLg 1.0.71、200% 内屏上，标记中心 (12,15) 的实际热点从 (6,8) 修正为 (12,15)，放大镜 (22,19) 和箭头 (7,7) 也分别对齐。物理外屏拖动尚待验证。Windows 原生语义光标切换仍是上游功能请求。[热点问题及补丁来源](https://github.com/microsoft/wslg/issues/935) · [原生光标讨论](https://github.com/microsoft/wslg/issues/65) |
 
+## Taskbar icons
+
+WSLg 1.0.71 根据窗口报告的应用 ID 查找 Ubuntu 的 `.desktop` 入口。旧版 Weston 把 `com.anthropic.Claude.desktop` 的索引截成了 `Claude`。可选补丁保留完整 ID，只有应用报告短名且后缀唯一时才回退匹配。[Weston 图标补丁](../patches/weston-taskbar-app-id.patch)
+
+1. 启动项目的应用容器，在 Ubuntu 仓库根目录运行 `bash gnome-wslg/Register-Taskbar-Icons.sh`。脚本从容器复制已安装的 Claude、Firefox 和 Thunar 的 PNG，在 Ubuntu 的 `/usr/share/applications` 注册相应入口。其他 WSL 应用也需要与窗口 ID 对应的桌面入口和可读取的图标。
+2. 使用下文的私有镜像构建环境，在对应 Weston 源码根目录执行 `git apply --ignore-space-change --check <图标补丁路径>`，通过后去掉 `--check` 应用。构建配方会导出 `rdprail-shell.so`。将它放入独立系统镜像副本的 `/usr/lib/weston/rdprail-shell.so`，保留原权限和回退镜像。
+3. 在 Windows 用户的 `.wslconfig` 中选择新镜像。保留默认阴影转发；如果曾关闭它，将 `.wslgconfig` 的 `[system-distro-env]` 下的 `WESTON_RDP_WINDOW_SHADOW_REMOTING` 改为 `true`。保存工作，退出应用并停止 Docker Desktop，执行 `wsl --shutdown` 后从开始菜单重新打开 Claude。
+4. 直接查看运行中 Claude 的任务栏按钮，并在目标显示器上最大化窗口。参考机实测为橙色 Claude 图标带 WSL 角标，最大化边界与副屏工作区一致。Firefox 和 Thunar 已验证图标资源与入口，F11 全屏和这两个应用的任务栏外观仍待验证。
+
 ## Windows IME
 
 这是参考主机的可选系统级集成。使用微软拼音的小鹤双拼时，有候选词的组词提交和直接按标点键走不同的文本编辑路径。Windows 插件补丁监听 TSF 报告的本次文本变更，在没有活动组词时，将完整的非 ASCII 标点串传给 Linux 客户端。独立 Claude 窗口使用 `--enable-wayland-ime --wayland-text-input-version=3`。[标点源码补丁](../patches/wslg-ime-direct-punctuation.patch)

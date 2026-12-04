@@ -152,6 +152,7 @@ RUN /usr/bin/meson --prefix=/usr build \
         -Dresize-pool=false \
         -Dwcap-decode=false \
         -Dtest-junit-xml=false && \
-    ninja -C build -j4 libweston/backend-rdp/rdp-backend.so
+    ninja -C build -j4 libweston/backend-rdp/rdp-backend.so rdprail-shell/rdprail-shell.so
 FROM scratch AS artifact
 COPY --from=build-env /work/weston/build/libweston/backend-rdp/rdp-backend.so /rdp-backend.so
+COPY --from=build-env /work/weston/build/rdprail-shell/rdprail-shell.so /rdprail-shell.so
