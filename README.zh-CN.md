@@ -24,6 +24,7 @@
 - **中文输入法独立标点。** 可选的 WSLg 输入法桥补丁处理空输入框里单按标点键的情况，并整段转发输入法一次提交的多个标点字符。[源码补丁、构建与验收](docs/display.md#windows-ime)
 
 - **显示缩放时的光标对齐。** 可选的 Weston 补丁让光标图像与实际点击位置一起缩放，修正了瞄准附件关闭按钮等小控件时容易点偏的问题。我们在 200% 显示缩放下分别验证了箭头和放大镜光标。[补丁与实测记录](docs/display.md)
+- **切换后点击落到 Firefox 背后的窗口（实验性）。** 用 `Alt+Tab` 切换两个重叠的 WSLg 窗口时，Firefox 可能已经显示在前台，点击却落到后面的窗口。这个适用于 WSLg 1.0.71 的可选 Weston 补丁会在 Windows 激活 Wayland 子表面时，找到它所属的主窗口并将其置顶。8 项离线激活测试通过。桌面复测中，窗口退出最大化后仍有一次点击落错；两个窗口持续最大化时能否稳定切换，尚待验证。[Weston 源码补丁](patches/weston-rail-subsurface-activation.patch)
 - **Windows 截图粘贴。** Windows 启动器把剪贴板图片转换成 WSLg 可读取的 PNG，可以沿用 Snipaste 等工具的截图键，再到 Claude 输入框粘贴。[剪贴板桥接脚本](gnome-wslg/Bridge-Claude-Screenshot.ps1)
 - **重启后有对话标题，打开却提示找不到会话。** 容器分别持久化 Desktop 的会话索引和 Claude Code 的对话正文。重建应用容器后，已验证测试会话的原消息和回复仍可读取。[存储设计](docs/standards.md)
 

@@ -1,0 +1,20 @@
+diff --git a/rdprail-shell/shell.c b/rdprail-shell/shell.c
+--- a/rdprail-shell/shell.c
++++ b/rdprail-shell/shell.c
+@@ -4013,11 +4013,12 @@ shell_backend_request_window_activate(void *shell_context, struct weston_seat *sea
+ 		return;
+ 	}
+ 
++	/* RAIL can activate the HWND of a wl_subsurface. Raise the desktop
++	 * window that owns it so hit testing follows the visible window. */
++	surface = weston_surface_get_main_surface(surface);
+-	view = NULL;
+-	wl_list_for_each(view, &surface->views, surface_link)
+-		break;
+-	if (!view)
++	if (!surface || wl_list_empty(&surface->views))
+ 		return;
++	view = wl_container_of(surface->views.next, view, surface_link);
+ 
+ 	shsurf = get_shell_surface(surface);
+ 	if (!shsurf)
