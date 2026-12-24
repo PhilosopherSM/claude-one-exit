@@ -8,8 +8,8 @@ if not errorlevel 1 goto ready
 if not "%errorlevel%"=="3" goto failed
 if /i "%~1"=="--restart" goto failed
 echo Claude has no visible WSLg window. Restarting it may interrupt active Claude Code tasks.
-choice /C YN /N /M "Restart Claude Desktop only? [Y/N] "
-if not "%errorlevel%"=="1" exit /b 1
+powershell.exe -NoProfile -File "%~dp0..\..\gnome-wslg\Confirm-ClaudeRestart.ps1"
+if errorlevel 1 exit /b 1
 wsl.exe -d Ubuntu --cd "%~dp0..\..\gnome-wslg" -- bash ./Open-Docker-App.sh claude --wslg --restart || goto failed
 powershell.exe -NoProfile -File "%~dp0..\..\gnome-wslg\Show-ClaudeWindow.ps1" -WaitSeconds 30 || goto failed
 :ready

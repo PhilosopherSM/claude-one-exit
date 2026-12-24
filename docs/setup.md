@@ -6,6 +6,8 @@
 
 ### 旧版原地升级
 
+新版将 root 的联网例外限制在网关自身的 cgroup。若旧网关仍使用仅检查 UID 的规则，启动器会拒绝启动应用。请先保存任务、退出应用并确认当前仓库是该部署的原目录。在 Ubuntu 仓库根目录运行 `docker compose -f direct/compose.yaml up -d --no-deps --force-recreate tailscale`，随后运行 `Setup.cmd` 重新关联应用容器。请保留命名卷，重建前备份容器可写层中自行安装的内容。
+
 旧版直连目录 `hk-tailscale` 现为 `direct`，旧版上游代理目录 `hk-mainland` 现为 `upstream-proxy`。更新同一 checkout 后，将旧目录里 Git 忽略的个人配置复制到对应新目录（例如出口节点、共享目录记录或上游代理配置），再重跑相应入口。Compose 项目和数据卷沿用已有标识。旧版安装在其他 checkout 时请先核对来源。
 
 双击仓库根目录的 `Setup.cmd` 使用默认组合。需要个人配置时，在首次运行前复制并编辑 `workbench.example.toml` 为 `workbench.local.toml`。此文件由 Git 忽略。
@@ -21,7 +23,7 @@
 
 从 Ubuntu 的仓库根目录运行 `bash direct/desktop/Start-Browser.sh --config` 可预览最终配置。共享目录改名或移位置后需要更新 TOML。重新运行安装器会请求确认，再更新镜像和应用容器。主目录与项目卷继续使用；要保留的系统软件应列入 packages。日常快捷方式仍然复用容器。
 
-更换出口时，先保存任务并退出应用，在 Ubuntu 的仓库根目录运行 `docker compose -f direct/compose.yaml exec tailscale tailscale exit-node list`。将选中的 Tailscale IPv4 单独一行写入 `direct/exit-node.local`，如需调整时区或语言，可同时修改 TOML，再运行 `Setup.cmd`。完成后用 README 第 4 步核对。
+更换出口时，先保存任务并退出应用，在 Ubuntu 的仓库根目录运行 `docker compose -f direct/compose.yaml exec tailscale tailscale exit-node list`。将选中的 Tailscale IPv4 单独一行写入 `direct/exit-node.local`，如需调整时区或语言，可同时修改 TOML，再运行 `Setup.cmd`。完成后用 README 第 5 步核对。
 
 以下为手动部署顺序。先在 Windows 创建 `D:\DockerCopy`。在 Ubuntu 的仓库根目录运行以下命令。首次 Tailscale 登录由使用者自行完成。
 

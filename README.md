@@ -2,58 +2,50 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-Claude One Exit gives Claude a stable network environment on Windows. Wherever Claude is supported, your apps can use the same Tailscale exit node as you move between networks.
+Run Claude Desktop, Claude Code and Firefox in Docker on Windows. Each app opens in its own WSLg window. Share a project folder in place, edit it from Windows, and run commands against those same files in Linux.
 
-Edit a repository in your Windows editor, ask Claude Code to run tests against the same files in Linux, and open Firefox for browser sign-in through the same gateway. WSLg gives each app its own Windows window. Docker keeps the workspace and session history available the next time you start it.
+The apps share a Tailscale gateway. Choose one exit node to keep a consistent public IP as you move between networks where [Claude is supported](https://www.anthropic.com/legal/supported-regions).
 
-[Claude supported regions](https://www.anthropic.com/legal/supported-regions)
+## Choose your connection
 
-## Choose a network configuration
-
-| Choose your network edition | When to use it |
+| Your network | Start here |
 | --- | --- |
-| [Direct connection](direct/README.md) | Tailscale can connect on your network. Use the Windows installer below. |
-| [Upstream proxy](upstream-proxy/README.md) | Tailscale needs a user-supplied upstream proxy. Start with the Mihomo configuration and verification steps for this experimental edition. |
+| Tailscale can connect directly | [Direct edition](direct/README.md). Follow the steps below. |
+| Tailscale needs an upstream proxy | [Proxy edition](upstream-proxy/README.md). Configure Mihomo first. This edition is experimental. |
 
-- 📁 **Share selected folders.** By default, the Windows project folder appears at `/export`. Add other folders as read-only or read/write mounts. A change to a writable shared file is a change to the Windows original.
-- 🌐 **Choose your network exit.** Claude, Firefox and the terminal share a Tailscale gateway. The launcher checks that the expected exit node is online. Firewall rules restrict public traffic from the unprivileged app user to the tunnel.
-- 💾 **Keep your work across restarts.** Named volumes hold the Linux home directory, local Claude Code conversations, the Claude Desktop profile and the workspace. Put system packages in your profile so they can be installed again when the image is rebuilt.
+“Direct” describes how Tailscale reaches the network. Tailscale may still use a relay to reach your exit node.
 
-## Desktop fixes
+## First run
 
-- **App icons on the Windows taskbar.** On WSLg 1.0.71, Claude’s running window showed its orange app icon with the WSL badge and maximized to the monitor’s work area with shadow remoting enabled. This optional setup includes Ubuntu app registration and a Weston patch for dotted app IDs. [Setup and verification](docs/display.md#taskbar-icons)
+1. Install Docker Desktop with Linux containers and WSL 2 Ubuntu 24.04 named `Ubuntu`. Enable WSL integration for Ubuntu in Docker Desktop. Have an approved Tailscale exit node ready.
+2. Clone or extract this repository into a permanent Windows folder. The shortcuts use that location.
+3. Optional: copy [workbench.example.toml](workbench.example.toml) to `workbench.local.toml` to customize apps, folders, time zone and language. Defaults include Claude Desktop, Firefox, Thunar, New York time and `C.UTF-8`.
+4. Double-click [Setup.cmd](Setup.cmd). Sign in to Tailscale when prompted. Enter the exit node’s **Tailscale IPv4** from the list. Setup prints the Windows folder mapped to `/export`.
+5. Open **Terminal (Docker)** from Start. Run `curl -4 -fsS https://api.ipify.org` and compare the result with the public IPv4 observed at the exit node. This is different from its Tailscale address.
+6. Open **Claude (Docker)**, select **Code** and choose your project directory. Use **Firefox (Docker)** for browser sign-in through the same gateway.
 
-- **Windows IME punctuation.** The optional WSLg input bridge can forward punctuation typed directly in a Claude draft, including multi-character commits such as `……`. [Patch, build notes and test status](docs/display.md#windows-ime)
+## Work on existing files
 
-- **Cursor alignment on scaled displays.** The optional Weston patch scales the cursor image and its click point together. This fixes an offset that made it easy to miss small controls such as an attachment’s close button. We verified the arrow and magnifier at 200% display scaling. [Patch and measurements](docs/display.md)
-- **Clicks reaching the window behind Firefox (experimental).** After `Alt+Tab` between overlapping WSLg windows, Firefox can appear in front while the window behind it receives clicks. When Windows activates a Wayland subsurface, this optional WSLg 1.0.71 Weston patch finds and raises the window that owns it. Eight offline activation tests passed. In desktop testing, one click still reached the wrong window after the windows left maximized mode. Reliable switching with both windows maximized remains unverified. [Weston source patch](patches/weston-rail-subsurface-activation.patch)
-- **Pasting Windows screenshots.** The Windows launcher bridges clipboard images to WSLg as PNG so you can keep your usual screenshot shortcut and paste in Claude. [Clipboard bridge](gnome-wslg/Bridge-Claude-Screenshot.ps1)
-- **Reopening conversations after a restart.** The container persists both the Desktop session index and the Code transcript files it points to. A test conversation retained its messages after the app container was recreated. [Storage layout](docs/standards.md)
+For a Windows project at `D:\Research`, add this section to your local TOML and run Setup again. An explicit share list replaces the default Windows share. Include that share too if you still need it.
 
-## 🚀 First session with the direct edition
+```toml
+[[shares]]
+windows = 'D:\Research'
+container = "/projects/research"
+read_only = false
+```
 
-1. **Prepare Windows.** Install Docker Desktop and an Ubuntu 24.04 WSL 2 distribution named `Ubuntu` with WSLg. Enable Ubuntu under Docker Desktop → Settings → Resources → WSL integration. Have an approved Tailscale exit node available.
-2. **Choose the regional settings.** Extract or clone the repository to a permanent folder. Copy `workbench.example.toml` to `workbench.local.toml`. To override the defaults, enter your preferred IANA time zone and UTF-8 locale before the first `[[shares]]` section.
+Open `/projects/research` in Code. Edits and deletions affect the Windows original immediately. Set `read_only = true` for reference data. Docker volumes keep the Linux home, Claude profile, Code transcripts and `/workspace` across container recreation. Back them up before deleting volumes.
 
-   ```toml
-   timezone = "America/New_York"
-   locale = "C.UTF-8"
-   ```
+## Everyday use
 
-   Omit `timezone` to use New York time, including daylight saving time.
-3. **Install.** Double-click [Setup.cmd](Setup.cmd). Complete the Tailscale sign-in when prompted and enter the exit node's **Tailscale IPv4 address** from the displayed list. Setup builds the app image, creates its storage, and prints the shared Windows folder.
-4. **Verify.** From Windows Start open **Terminal (Docker)**. Run `date '+%Z %z'`, `printenv LANG`, and `locale charmap`. With the example above, expect EST -0500 in winter or EDT -0400 in summer, `C.UTF-8` and `UTF-8`. Run `curl -4 -fsS https://api.ipify.org` and compare the result with the public IPv4 independently observed at your exit.
-5. **Open a project.** Use **Claude (Docker)** → Code and select the container project directory. With default sharing, a repo named `demo` inside the Windows folder printed by Setup appears at `/export/demo`. To work on a repo in its original location, configure a share below. Open **Firefox (Docker)** for browser authorization through the same gateway.
-6. **Resume later.** Save your work and quit the apps. The Windows shortcuts start Docker Desktop when needed and reuse the app container. Reopen the same project directory to resume its local Code sessions.
+- **Open Claude.** The Start shortcut uses a hidden launcher. It focuses a visible window immediately. A fresh launch checks Docker, the configured exit, shared network namespace and connectivity. A failed check blocks launch.
+- **Close Claude.** On a fresh launch the setup defaults the tray preference to off if unset. Closing the main window can end active jobs. Set `preferences.menuBarEnabled` to `true` in Claude’s desktop configuration to keep the tray. One window can host several Code sessions.
+- **Recover a missing window.** If the same pre-existing desktop process still has no window after 15 seconds, the shortcut attempts one restart. Active jobs can be interrupted. [Manual restart](direct/desktop/Restart-Claude.cmd) asks for confirmation.
+- **Upgrade.** Save work, quit the apps, update the checkout and rerun Setup. The launcher unlocks GNOME Keyring using the current Windows account via DPAPI. Claude may request a new sign-in.
 
-**Claude running but no window?** After saving active work, double-click [Restart-Claude.cmd](direct/desktop/Restart-Claude.cmd) in your local checkout and press **Y**. It restarts Claude Desktop inside the existing container. Active Claude Code tasks in the app may be interrupted.
+## Scope and verification
 
-The **Claude (Docker)** shortcut now checks for a visible window and offers to restart Claude if the window fails to appear.
+The firewall restricts ordinary application traffic to the tunnel. The gateway itself needs network access. Windows apps and cloud-hosted tools use their own connections. A successful startup check only describes that moment.
 
-**Upgrading an existing installation:** Save your work, pull the update, then run `Setup.cmd` to rebuild the app image with GNOME Keyring. The launcher unlocks the persistent keyring using your Windows account (DPAPI). Claude may still request a fresh sign-in.
-
-## ⚙️ Customize
-
-Copy [workbench.example.toml](workbench.example.toml) to `workbench.local.toml`. Set `packages` to choose apps and Debian tools, `workdir` to choose the starting directory, and `shares` to map Windows folders into the container. For example, give Claude write access to `D:\Research` and read-only access to `D:\Datasets`. An explicit share list replaces the default `/export` mapping. Run `Setup.cmd` again to apply changes.
-
-**Guides in Chinese** · [Setup and troubleshooting](docs/setup.md) · [Storage and networking](docs/standards.md) · [Optional GNOME desktop and input](docs/display.md)
+[Display and input](docs/display.md) covers screenshot paste, optional Windows IME integration, taskbar icons, cursor scaling and experimental window activation fixes. Custom WSLg components require separate installation. [Setup guide](docs/setup.md) · [Storage and network details](docs/standards.md)

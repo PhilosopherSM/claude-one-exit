@@ -23,7 +23,7 @@ for option in "${@:2}"; do
     esac
 done
 
-if [[ "$app" = claude || "$app" = firefox || "$app" = files ]] && ! "$check"; then
+if [[ "$app" = firefox || "$app" = files || ( "$app" = claude && "$wslg" = false ) ]] && ! "$check"; then
     trap 'rc=$?; if ((rc != 0)); then zenity --error --title="Docker App Launcher" --text="Could not start the app. Check Docker Desktop, the persistent storage mounts, and the Apple TV exit node." || true; fi; exit "$rc"' EXIT
 fi
 if [ "$app" = terminal ] && ! "$check" && [ -t 0 ]; then
@@ -59,7 +59,16 @@ fi
 expected_node=$(cat "$node_file")
 gateway=hk-tailscale-tailscale-1
 browser=hk-browser-session-browser-1
-docker compose -f "$base/compose.yaml" up -d --no-deps --no-build --no-recreate --wait --wait-timeout 40 tailscale
+if [[ $(docker inspect -f '{{.State.Health.Status}}' "$gateway" 2>/dev/null || true) != healthy ]]; then
+    docker compose -f "$base/compose.yaml" up -d --no-deps --no-build --no-recreate --wait --wait-timeout 40 tailscale
+fi
+
+docker exec "$gateway" sh -ec '
+    iptables -S OUTPUT | grep -Fxq -- "-P OUTPUT DROP" &&
+    iptables -C OUTPUT -m cgroup --path / -m owner --uid-owner 0 -j ACCEPT &&
+    ! iptables -C OUTPUT -m owner --uid-owner 0 -j ACCEPT 2>/dev/null &&
+    test "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6)" = 1
+' || { echo 'Gateway policy check failed. See the upgrade guide.' >&2; exit 1; }
 
 check_exit() {
     docker exec "$gateway" tailscale status --json | python3 -c '
@@ -85,7 +94,12 @@ for attempt in {1..10}; do
     if ((attempt == 10)); then printf '%s\n' 'The application D-Bus socket is not ready.' >&2; exit 1; fi
     sleep 1
 done
-docker exec "$browser" curl -4 --noproxy '*' -fsS --max-time 10 -o /dev/null https://api.ipify.org/
+if ! docker exec "$browser" curl -4 --noproxy '*' -fsS --max-time 10 -o /dev/null https://api.ipify.org/; then
+    timeout 8 docker exec "$gateway" tailscale debug force-netmap-update || true
+    sleep 2
+    check_exit || exit 1
+    docker exec "$browser" curl -4 --noproxy '*' -fsS --max-time 10 -o /dev/null https://api.ipify.org/
+fi
 
 display_args=()
 if [ "${XDG_SESSION_TYPE:-}" = x11 ] && ! docker exec "$browser" test -S /display/gnome/wayland; then
@@ -117,6 +131,10 @@ if [[ "$app" == claude ]]; then
 fi
 if "$restart"; then
     docker exec -i "$browser" bash -s < "$launcher_dir/Stop-Claude-Desktop.sh"
+fi
+if [[ "$app" == claude ]]; then
+    docker exec -i "$browser" node - < "$launcher_dir/Claude-Close-Preference.cjs" ||
+        echo 'Could not initialize the close preference. Keeping current settings.' >&2
 fi
 if [ "$app" = terminal ]; then
     docker exec -it "$browser" /bin/bash

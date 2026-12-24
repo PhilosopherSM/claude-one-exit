@@ -22,11 +22,15 @@ register() {
         fi
     fi
     docker exec "$container" cat "$source" > "$stage/$id.png"
+    local launch_command="/usr/bin/bash \"$quoted\" $app --wslg"
+    if [[ $app == claude ]]; then
+        launch_command="/usr/bin/bash \"${quoted%/*}/Claude-WSLg.sh\""
+    fi
     cat > "$stage/$id.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=$label (Docker, WSLg)
-Exec=/usr/bin/bash "$quoted" $app --wslg
+Exec=$launch_command
 Icon=$icons/$id.png
 Terminal=false
 Categories=Utility;

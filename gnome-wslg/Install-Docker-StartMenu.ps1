@@ -33,12 +33,20 @@ foreach ($name in $apps.Keys) {
         $description = "Start Docker Desktop if needed and open $name in the Docker container."
     }
     $link = $links.CreateShortcut($file)
+    $oldCmdArguments = $arguments
+    if ($name -eq 'Claude') {
+        $target = Join-Path $env:ProgramFiles 'WSL\wslg.exe'
+        if (!(Test-Path -LiteralPath $target)) { throw 'WSLg is missing. Install or update WSL first.' }
+        $arguments = '-d Ubuntu -- /usr/bin/bash "' + ($linuxPath -replace 'Open-Docker-App\.sh$', 'Claude-WSLg.sh') + '"'
+        $description = 'Open Claude or restore its existing WSLg window.'
+    }
     $matchesNew = $link.TargetPath -eq $target -and $link.Arguments -eq $arguments
     $matchesLegacy = $link.TargetPath -eq $wsl -and $link.Arguments -eq $legacyArguments
     if ($name -ne 'Terminal') {
         $oldDir = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\hk-tailscale\desktop'))
         $oldArguments = '/d /c ""' + (Join-Path $oldDir "Reopen-$name.cmd") + '""'
         $matchesLegacy = $matchesLegacy -or ($link.TargetPath -eq $cmd -and $link.Arguments -eq $oldArguments)
+        $matchesLegacy = $matchesLegacy -or ($link.TargetPath -eq $cmd -and $link.Arguments -eq $oldCmdArguments)
     }
     if ($name -ne 'Terminal') {
         $exe = if ($name -eq 'Firefox') { 'firefox-esr' } else { 'claude-desktop' }

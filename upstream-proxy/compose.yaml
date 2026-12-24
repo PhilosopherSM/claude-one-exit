@@ -47,6 +47,7 @@ services:
       retries: 12
 
   tailscale:
+    cgroup: private
     image: tailscale/tailscale:v1.104.7@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4
     cap_add: [NET_ADMIN]
     devices: [/dev/net/tun:/dev/net/tun]
@@ -73,8 +74,11 @@ services:
       - |
         iptables -w -P OUTPUT DROP
         iptables -w -P FORWARD DROP
-        # Do not allow a root process to fall through to the bridge or Docker DNS.
-        iptables -w -A OUTPUT -d 172.29.61.2/32 -p tcp --dport 7890 -m owner --uid-owner 0 -j ACCEPT
+        # Keep the proxy itself reachable even when the exit takes over LAN routes.
+        ip -4 rule show | grep -Eq '^5100:.*to 172\.29\.61\.2(\/32)? lookup main' ||
+          ip -4 rule add pref 5100 to 172.29.61.2/32 lookup main
+        # App containers share the network namespace but have their own cgroups.
+        iptables -w -A OUTPUT -o eth0 -d 172.29.61.2/32 -p tcp --dport 7890 -m cgroup --path / -m owner --uid-owner 0 -j ACCEPT
         iptables -w -A OUTPUT -o lo -d 127.0.0.1/32 -j ACCEPT
         # Exclude tailnet peers, advertised private subnets and link-local services from application egress.
         for dst in 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16; do
@@ -83,7 +87,15 @@ services:
         iptables -w -A OUTPUT -o tailscale0 -j ACCEPT
         exec tailscaled --tun=tailscale0 --statedir=/var/lib/tailscale
     healthcheck:
-      test: [CMD-SHELL, "test -S /var/run/tailscale/tailscaled.sock && iptables -S OUTPUT | grep -Fxq -- '-P OUTPUT DROP'"]
+      test:
+        - CMD-SHELL
+        - >-
+          test -S /var/run/tailscale/tailscaled.sock &&
+          iptables -S OUTPUT | grep -Fxq -- '-P OUTPUT DROP' &&
+          iptables -C OUTPUT -o eth0 -d 172.29.61.2/32 -p tcp --dport 7890 -m cgroup --path / -m owner --uid-owner 0 -j ACCEPT &&
+          ! iptables -C OUTPUT -d 172.29.61.2/32 -p tcp --dport 7890 -m owner --uid-owner 0 -j ACCEPT &&
+          ip -4 route get 172.29.61.2 | grep -q 'dev eth0' &&
+          test "$$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6)" = 1
       interval: 2s
       timeout: 2s
       retries: 12
