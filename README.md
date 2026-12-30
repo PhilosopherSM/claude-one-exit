@@ -44,27 +44,27 @@ English | [简体中文](README.zh-CN.md)
    ```
 2. Open the **Tailscale Admin Console** → approve *Use as exit node* for that machine → copy its Tailscale IPv4 address (e.g. `100.x.y.z`).
 
-### Step 2: Guided Configuration & Direct Mode (Base Workbench)
-1. **Run the interactive setup wizard** to set your container timezone, locale, and optional exit node IP (match your timezone to your Tailscale exit node region; defaults to `America/New_York` + `en_US.UTF-8` if skipped):
+### Step 2: Guided Configuration & Direct Mode (Ubuntu WSL)
+1. **Run the interactive setup wizard** *(in Ubuntu WSL)* to set your container timezone, locale, export folder, and optional exit node IP (match your timezone to your Tailscale exit node region; defaults to `America/New_York` + `en_US.UTF-8` if skipped):
    ```bash
    python3 scripts/configure.py
    ```
    *(Or run `python3 scripts/configure.py --defaults` to accept the safe `America/New_York` default immediately.)*
-2. Double-click `Setup.cmd` (or run `bash setup.sh` in Ubuntu).
+2. Run `bash setup.sh` in **Ubuntu WSL** (or double-click `Setup.cmd` on Windows).
 3. Follow the prompt to sign in to Tailscale inside the gateway container and paste your Exit Node IPv4 (`100.x.y.z`).
 4. `setup.sh` builds the app image, initializes the persistent volumes, and saves your local settings to `direct/exit-node.local` and `direct/export-dir.local`.
 
 ### Step 3: Set Up Upstream Proxy Mode with Mihomo *(Optional, for restricted networks)*
 Use this when Tailscale cannot connect directly. Mihomo only transports Tailscale's encrypted tunnel (zero plaintext visibility).
 
-1. **Generate Mihomo config on Windows** from your local Clash/Mihomo YAML subscription:
+1. **Generate Mihomo config** *(in Windows PowerShell)* from your local Clash/Mihomo YAML subscription:
    ```powershell
    pip install pyyaml
    python upstream-proxy\generate-upstream.py --profile C:\path\to\your-subscription.yaml
    ```
    *(Or manually copy `upstream-proxy/.env.example` → `.env` and `upstream-proxy/upstream.example.yaml` → `upstream.local.yaml` with a single IPv4 node.)*
 2. **Share your persistent volumes** by copying [`upstream-proxy/desktop.example.yaml`](upstream-proxy/desktop.example.yaml) to `upstream-proxy/desktop.local.yaml` (edit `TZ` or `/export` path if needed).
-3. **Authorize Tailscale via the proxy gateway once** (in Ubuntu):
+3. **Authorize Tailscale via the proxy gateway once** *(in Ubuntu WSL)*:
    ```bash
    cd upstream-proxy
    docker compose up -d --wait tailscale
@@ -72,22 +72,22 @@ Use this when Tailscale cannot connect directly. Mihomo only transports Tailscal
    docker compose exec tailscale tailscale set --exit-node=<EXIT_NODE_100_IP>
    printf '%s\n' '<EXIT_NODE_100_IP>' > exit-node.local
    ```
-4. **Verify your exit IP** before launching apps:
+4. **Verify your exit IP** *(in Ubuntu WSL)* before launching apps:
    ```bash
    docker compose --profile verify up -d --wait probe
    docker compose exec probe curl -4 -fsS https://api.ipify.org
    ```
 
 ### Step 4: Windows Start Menu, Taskbar Icons & WSLg Dashboard (Recommended)
-1. **Install Windows Start Menu shortcuts** (automatically renders `.ico` files from project SVGs and creates **One Exit**, **Claude (Docker)**, **Firefox (Docker)**, and **Terminal (Docker)**):
+1. **Install Windows Start Menu shortcuts** *(in Windows PowerShell — the only Windows-side step)* to render `.ico` files from project SVGs and create **One Exit**, **Claude (Docker)**, **Firefox (Docker)**, and **Terminal (Docker)**:
    ```powershell
    powershell -ExecutionPolicy Bypass -File gnome-wslg\Install-Docker-StartMenu.ps1
    ```
-2. **Register Windows 11 taskbar icons** (replaces the default Linux penguin icon on the taskbar with crisp 256×256 icons and sets up automatic container icon sync):
+2. **Register Windows 11 taskbar icons** *(in Ubuntu WSL)* to replace the default Linux penguin icon on the taskbar with crisp 256×256 icons and enable automatic container icon sync:
    ```bash
    sudo bash scripts/register-wslg-icons.sh
    ```
-3. **Install [WSLg Dashboard](https://github.com/PhilosopherSM/wslg-dashboard) on your Ubuntu WSL host *(Recommended)***:
+3. **Install [WSLg Dashboard](https://github.com/PhilosopherSM/wslg-dashboard)** *(in Ubuntu WSL — Recommended)*:
    ```bash
    echo "deb [trusted=yes] https://philosophersm.github.io/wslg-dashboard stable main" | sudo tee /etc/apt/sources.list.d/wslg-dashboard.list
    sudo apt update && sudo apt install -y wslg-dashboard
@@ -101,7 +101,7 @@ Use this when Tailscale cannot connect directly. Mihomo only transports Tailscal
 | Mode | Path | When to use |
 | :--- | :--- | :--- |
 | **Direct** | `App Container → Tailscale → Exit Node → Internet` | Lowest latency on networks that can reach Tailscale directly. |
-| **Upstream Proxy** | `App Container → Tailscale (tun) → [via Mihomo proxy] → Exit Node → Internet` | Networks where Tailscale cannot connect directly. Mihomo only transports Tailscale's encrypted tunnel (zero plaintext visibility). Run `python upstream-proxy/generate-upstream.py --profile <path.yaml>` on the host to resolve a single IPv4 TCP endpoint locally. |
+| **Upstream Proxy** | `App Container → Tailscale (tun) → [via Mihomo proxy] → Exit Node → Internet` | Networks where Tailscale cannot connect directly. Mihomo only transports Tailscale's encrypted tunnel (zero plaintext visibility). Run `python upstream-proxy/generate-upstream.py --profile <path.yaml>` on the host to generate a 3-node failover config with host-resolved IPv4 endpoints. |
 
 ---
 

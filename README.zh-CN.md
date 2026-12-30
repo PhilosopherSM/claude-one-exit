@@ -44,27 +44,27 @@
    ```
 2. 登录 **Tailscale 控制台（Admin Console）** → 批准该设备的 *Use as exit node* → 记下它的 Tailscale IPv4 地址（形如 `100.x.y.z`）。
 
-### 第 2 步：交互式引导配置与初始化（直连模式）
-1. **运行交互式配置向导**，设置容器时区、语言环境与可选的出口节点 IP（建议将时区设为与你的 Tailscale 出口节点一致；直接按回车跳过则安全默认采用 `America/New_York` + `en_US.UTF-8`）：
+### 第 2 步：交互式引导配置与初始化（在 Ubuntu WSL 终端执行）
+1. **运行交互式配置向导**（在 Ubuntu WSL 终端），设置容器时区、语言环境、导出目录与可选的出口节点 IP（建议将时区设为与你的 Tailscale 出口节点一致；直接按回车跳过则安全默认采用 `America/New_York` + `en_US.UTF-8`）：
    ```bash
    python3 scripts/configure.py
    ```
    *（也可执行 `python3 scripts/configure.py --defaults` 一键写入纽约默认配置。）*
-2. 双击运行 `Setup.cmd`（或在 Ubuntu 终端执行 `bash setup.sh`）。
+2. 在 **Ubuntu WSL 终端** 执行 `bash setup.sh`（或在 Windows 直接双击 `Setup.cmd`）。
 3. 按提示在网关容器内完成 Tailscale 登录，并输入第 1 步的出口节点 IPv4（`100.x.y.z`）。
 4. 脚本会自动构建镜像、初始化持久化数据卷，并将本机配置写入 `direct/exit-node.local` 与 `direct/export-dir.local`。
 
 ### 第 3 步：配置 Mihomo 上游代理模式 *（可选，受限网络专用）*
 当所在网络无法直连 Tailscale 时使用。Mihomo 仅承运 Tailscale 加密隧道，看不到任何明文业务流量。
 
-1. **在 Windows 宿主机生成 Mihomo 本地配置**：
+1. **生成 Mihomo 本地配置**（在 **Windows PowerShell** 执行）：
    ```powershell
    pip install pyyaml
    python upstream-proxy\generate-upstream.py --profile C:\你的订阅路径\subscription.yaml
    ```
    *（也可以手动复制 `upstream-proxy/.env.example` → `.env` 与 `upstream-proxy/upstream.example.yaml` → `upstream.local.yaml` 填入单个 IPv4 节点。）*
 2. **挂载共享数据卷**：将 [`upstream-proxy/desktop.example.yaml`](upstream-proxy/desktop.example.yaml) 复制为 `upstream-proxy/desktop.local.yaml`（按需修改时区 `TZ` 和 `/export` 映射路径）。
-3. **首次通过代理网关登录 Tailscale**（在 Ubuntu 终端执行）：
+3. **首次通过代理网关登录 Tailscale**（在 **Ubuntu WSL 终端** 执行）：
    ```bash
    cd upstream-proxy
    docker compose up -d --wait tailscale
@@ -72,22 +72,22 @@
    docker compose exec tailscale tailscale set --exit-node=<出口节点_100_IP>
    printf '%s\n' '<出口节点_100_IP>' > exit-node.local
    ```
-4. **验证出口 IP**（确认与你的出口节点公网 IP 一致）：
+4. **验证出口 IP**（在 **Ubuntu WSL 终端** 执行，确认与你的出口节点公网 IP 一致）：
    ```bash
    docker compose --profile verify up -d --wait probe
    docker compose exec probe curl -4 -fsS https://api.ipify.org
    ```
 
 ### 第 4 步：Windows 开始菜单、任务栏图标与 WSLg Dashboard（推荐）
-1. **创建 Windows 开始菜单快捷方式**（自动从 SVG 生成 `.ico` 图标，并生成 **One Exit**、**Claude (Docker)**、**Firefox (Docker)**、**Terminal (Docker)** 快捷入口）：
+1. **创建 Windows 开始菜单快捷方式**（在 **Windows PowerShell** 执行，这是唯一的 Windows 侧步骤）：自动从 SVG 生成 `.ico` 图标，并生成 **One Exit**、**Claude (Docker)**、**Firefox (Docker)**、**Terminal (Docker)** 快捷入口：
    ```powershell
    powershell -ExecutionPolicy Bypass -File gnome-wslg\Install-Docker-StartMenu.ps1
    ```
-2. **注册 Windows 11 任务栏图标**（将任务栏图标替换为 256×256 高清图标，并启用容器新装应用图标自动同步）：
+2. **注册 Windows 11 任务栏图标**（在 **Ubuntu WSL 终端** 执行）：将任务栏图标替换为 256×256 高清图标，并启用容器新装应用图标自动同步：
    ```bash
    sudo bash scripts/register-wslg-icons.sh
    ```
-3. **在 Ubuntu WSL 宿主机安装 [WSLg Dashboard](https://github.com/PhilosopherSM/wslg-dashboard) *（推荐搭配）***：
+3. **安装 [WSLg Dashboard](https://github.com/PhilosopherSM/wslg-dashboard)**（在 **Ubuntu WSL 终端** 执行，**推荐搭配**）：
    ```bash
    echo "deb [trusted=yes] https://philosophersm.github.io/wslg-dashboard stable main" | sudo tee /etc/apt/sources.list.d/wslg-dashboard.list
    sudo apt update && sudo apt install -y wslg-dashboard
