@@ -37,7 +37,9 @@ docker volume inspect "${proxy_project}_node-state" >/dev/null || exit 1
 # Refresh the resolved provider on every start. The source subscription stays
 # on Windows and is never copied into git or into the image.
 if [[ $(docker inspect -f '{{.State.Running}}' "${proxy_project}-mihomo-1" 2>/dev/null || true) != true ]]; then
-  (cd "$project" && python.exe ./generate-upstream.py)
+  if [[ -n "${CLAUDE_ONE_EXIT_PROFILE:-}" ]] || [[ ! -s "$project/.env" || ! -s "$project/upstream.local.yaml" || ! -s "$project/generated-provider.local.yaml" ]]; then
+    (cd "$project" && python.exe ./generate-upstream.py)
+  fi
   "${compose[@]}" up -d --no-build --wait mihomo
 fi
 test -s "$project/.env" && test -s "$project/upstream.local.yaml" && test -s "$project/generated-provider.local.yaml"
