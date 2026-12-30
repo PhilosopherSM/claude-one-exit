@@ -114,6 +114,10 @@ headerbar {{ background-image: none; background-color: {hdr}; color: {fg}; borde
 .inline-btn:hover {{ background-color: {card_hover}; color: {fg}; border-color: #3b82f6; }}
 .inline-btn:active {{ background-color: {card_active}; }}
 .toast-label {{ font-size: {toast_px}px; color: {sub}; }}
+tooltip, tooltip.background {{ background-color: {card}; color: {fg}; border: 1px solid {border}; border-radius: 8px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.14); }}
+tooltip decoration {{ border-radius: 8px; box-shadow: none; border: none; }}
+tooltip > box {{ background-color: transparent; padding: 4px 10px; }}
+tooltip label {{ color: {fg}; font-size: {toast_px}px; text-shadow: none; }}
 """.encode("utf-8")
 
 
