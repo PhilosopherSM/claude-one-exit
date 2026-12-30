@@ -30,7 +30,7 @@ if [[ -n "$busy" ]]; then
 fi
 proxy_project=${ONE_EXIT_PROXY_PROJECT:-}
 if [[ -z "$proxy_project" && -f "$project/.env" ]]; then
-  proxy_project=$(grep -E '^ONE_EXIT_PROXY_PROJECT=' "$project/.env" | tail -n1 | cut -d= -f2- | tr -d '\r"'\''')
+  proxy_project=$(grep -E '^ONE_EXIT_PROXY_PROJECT=' "$project/.env" | tail -n1 | cut -d= -f2- | tr -d '\r"'\''' || true)
 fi
 proxy_project=${proxy_project:-one-exit-proxy}
 docker volume inspect "${proxy_project}_node-state" >/dev/null || exit 1

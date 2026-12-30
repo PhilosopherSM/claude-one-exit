@@ -305,6 +305,15 @@ class OneExitStatusWindow(Gtk.Window):
         btn_zoom_in.connect("clicked", lambda _: self.adjust_scale(0.15))
         hb.pack_start(btn_zoom_in)
 
+        self.reveal_ips = False
+        self._last_status: tuple[str | None, str | None, str, dict[str, str | bool]] | None = None
+
+        self.eye_btn = Gtk.Button.new_from_icon_name("view-reveal-symbolic", Gtk.IconSize.BUTTON)
+        self.eye_btn.get_style_context().add_class("icon-btn")
+        self.eye_btn.set_tooltip_text("Show / hide IP addresses")
+        self.eye_btn.connect("clicked", self.on_toggle_reveal_ips)
+        hb.pack_end(self.eye_btn)
+
         btn_refresh = Gtk.Button.new_from_icon_name("view-refresh-symbolic", Gtk.IconSize.BUTTON)
         btn_refresh.get_style_context().add_class("icon-btn")
         btn_refresh.set_tooltip_text("Refresh gateway status")
@@ -644,7 +653,29 @@ class OneExitStatusWindow(Gtk.Window):
         sc.add_class("ok-val" if ok is True else ("warn-val" if ok is False else "row-val"))
         lbl.set_text(text)
 
+    def on_toggle_reveal_ips(self, _btn: Gtk.Button) -> None:
+        self.reveal_ips = not self.reveal_ips
+        icon = "view-conceal-symbolic" if self.reveal_ips else "view-reveal-symbolic"
+        self.eye_btn.set_image(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.BUTTON))
+        if self._last_status is not None:
+            self._apply_status(*self._last_status)
+
+    def _mask_exit_text(self, text: str) -> str:
+        if self.reveal_ips or "(" not in text or ")" not in text:
+            return text
+        left, rest = text.split("(", 1)
+        _ip, right = rest.split(")", 1)
+        return f"{left}(•••.•••.•••.•••){right}"
+
+    def _mask_upstream(self, text: str) -> str:
+        if self.reveal_ips or text in ("—", "None", "Not configured", ""):
+            return text
+        if ":" in text:
+            return "•••.•••.•••.•••:••••"
+        return "•••.•••.•••.•••"
+
     def _apply_status(self, running: str | None, stack_running: str | None, pref: str, health: dict[str, str | bool]) -> bool:
+        self._last_status = (running, stack_running, pref, health)
         self.active_mode = running
         self.stack_mode = stack_running
         if running:
@@ -655,8 +686,8 @@ class OneExitStatusWindow(Gtk.Window):
             self._set_val(self.val_container, f"Stopped ({pref.title()} selected)", None)
 
         self._set_val(self.val_mihomo, str(health["mihomo_text"]), bool(health["mihomo_ok"]) if (running or stack_running or pref) == "proxy" else None)
-        self._set_val(self.val_tailscale, str(health["exit_text"]), bool(health["ts_ok"]))
-        self._set_val(self.val_upstream, str(health["upstream"]), None)
+        self._set_val(self.val_tailscale, self._mask_exit_text(str(health["exit_text"])), bool(health["ts_ok"]))
+        self._set_val(self.val_upstream, self._mask_upstream(str(health["upstream"])), None)
 
         for b in (self.btn_proxy, self.btn_direct):
             sc = b.get_style_context()
