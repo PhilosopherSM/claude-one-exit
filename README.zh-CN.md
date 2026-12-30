@@ -78,17 +78,21 @@
    docker compose exec probe curl -4 -fsS https://api.ipify.org
    ```
 
-### 第 4 步：Windows 开始菜单、任务栏图标与可选 WSLg Dashboard
-1. **创建 Windows 开始菜单快捷方式**（自动从 SVG 生成 `.ico` 图标，并生成 **WSLg Dashboard**、**One Exit**、**Claude (Docker)**、**Firefox (Docker)**、**Terminal (Docker)** 5 个入口）：
+### 第 4 步：Windows 开始菜单、任务栏图标与 WSLg Dashboard（推荐）
+1. **创建 Windows 开始菜单快捷方式**（自动从 SVG 生成 `.ico` 图标，并生成 **One Exit**、**Claude (Docker)**、**Firefox (Docker)**、**Terminal (Docker)** 快捷入口）：
    ```powershell
    powershell -ExecutionPolicy Bypass -File gnome-wslg\Install-Docker-StartMenu.ps1
    ```
-2. **注册 Windows 11 任务栏图标**（把任务栏默认的企鹅图标替换为自定义 `One Exit` 和 `WSLg Dashboard` 图标）：
+2. **注册 Windows 11 任务栏图标**（将任务栏图标替换为 256×256 高清图标，并启用容器新装应用图标自动同步）：
    ```bash
    sudo bash scripts/register-wslg-icons.sh
    ```
-3. **在桌面容器内安装 [WSLg Dashboard](https://github.com/PhilosopherSM/wslg-dashboard) *（可选）***：
-   在容器内安装 `python3 python3-gi gir1.2-gtk-3.0 adwaita-icon-theme` 与 `wslg-dashboard`（宿主机可直接 `sudo apt install ./wslg-dashboard.deb`）。面板会自动识别运行环境，容器内显示绿色 **`DOCKER · Workspace`**，宿主机显示蓝色 **`HOST · Ubuntu`**。
+3. **在 Ubuntu WSL 宿主机安装 [WSLg Dashboard](https://github.com/PhilosopherSM/wslg-dashboard) *（推荐搭配）***：
+   ```bash
+   echo "deb [trusted=yes] https://philosophersm.github.io/wslg-dashboard stable main" | sudo tee /etc/apt/sources.list.d/wslg-dashboard.list
+   sudo apt update && sudo apt install -y wslg-dashboard
+   ```
+   WSLg Dashboard 运行在 WSL 宿主机上（容器永不挂载 `docker.sock`），会自动发现运行中的 **`DOCKER · Workspace`** 容器与 **`HOST · Ubuntu`** 宿主机应用，一键集中启动。
 
 ---
 

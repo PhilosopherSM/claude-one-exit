@@ -78,17 +78,21 @@ Use this when Tailscale cannot connect directly. Mihomo only transports Tailscal
    docker compose exec probe curl -4 -fsS https://api.ipify.org
    ```
 
-### Step 4: Windows Start Menu, Taskbar Icons & Optional WSLg Dashboard
-1. **Install Windows Start Menu shortcuts** (automatically renders `.ico` files from project SVGs and creates **WSLg Dashboard**, **One Exit**, **Claude (Docker)**, **Firefox (Docker)**, and **Terminal (Docker)**):
+### Step 4: Windows Start Menu, Taskbar Icons & WSLg Dashboard (Recommended)
+1. **Install Windows Start Menu shortcuts** (automatically renders `.ico` files from project SVGs and creates **One Exit**, **Claude (Docker)**, **Firefox (Docker)**, and **Terminal (Docker)**):
    ```powershell
    powershell -ExecutionPolicy Bypass -File gnome-wslg\Install-Docker-StartMenu.ps1
    ```
-2. **Register Windows 11 taskbar icons** (replaces the default Linux penguin icon on the taskbar with custom `One Exit` and `WSLg Dashboard` icons):
+2. **Register Windows 11 taskbar icons** (replaces the default Linux penguin icon on the taskbar with crisp 256×256 icons and sets up automatic container icon sync):
    ```bash
    sudo bash scripts/register-wslg-icons.sh
    ```
-3. **Install [WSLg Dashboard](https://github.com/PhilosopherSM/wslg-dashboard) inside the desktop container *(Optional)***:
-   Install `python3 python3-gi gir1.2-gtk-3.0 adwaita-icon-theme` + `wslg-dashboard` inside the container (or on Ubuntu host via `sudo apt install ./wslg-dashboard.deb`). The dashboard automatically detects its environment and displays a green **`DOCKER · Workspace`** badge inside containers or a blue **`HOST · Ubuntu`** badge on the host.
+3. **Install [WSLg Dashboard](https://github.com/PhilosopherSM/wslg-dashboard) on your Ubuntu WSL host *(Recommended)***:
+   ```bash
+   echo "deb [trusted=yes] https://philosophersm.github.io/wslg-dashboard stable main" | sudo tee /etc/apt/sources.list.d/wslg-dashboard.list
+   sudo apt update && sudo apt install -y wslg-dashboard
+   ```
+   WSLg Dashboard runs on the WSL host (containers never mount `docker.sock`), auto-discovers your running `DOCKER · Workspace` container alongside `HOST · Ubuntu`, and lets you launch every app with one click.
 
 ---
 
