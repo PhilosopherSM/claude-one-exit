@@ -91,6 +91,7 @@ headerbar {{ background-image: none; background-color: {hdr}; color: {fg}; borde
 .row-val {{ color: {fg}; font-size: {val_px}px; font-weight: 700; }}
 .ok-val {{ color: #10b981; font-size: {val_px}px; font-weight: 700; }}
 .warn-val {{ color: #ef4444; font-size: {val_px}px; font-weight: 700; }}
+.muted-val {{ color: {sub}; font-size: {key_px}px; font-weight: 500; }}
 .seg-box {{ background-color: {seg_bg}; border: 1px solid {border}; border-radius: 11px; padding: 3px; }}
 .mode-btn {{ background-image: none; background-color: transparent; color: {sub}; border: 1px solid transparent; border-radius: 8px; padding: {pad_v - 2}px {pad_h}px; font-size: {key_px}px; font-weight: 600; box-shadow: none; }}
 .mode-btn:hover {{ color: {fg}; background-color: {card_hover}; }}
@@ -652,11 +653,14 @@ class OneExitStatusWindow(Gtk.Window):
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _set_val(self, lbl: Gtk.Label, text: str, ok: bool | None = None) -> None:
+    def _set_val(self, lbl: Gtk.Label, text: str, ok: bool | None = None, muted: bool = False) -> None:
         sc = lbl.get_style_context()
-        for c in ("row-val", "ok-val", "warn-val"):
+        for c in ("row-val", "ok-val", "warn-val", "muted-val"):
             sc.remove_class(c)
-        sc.add_class("ok-val" if ok is True else ("warn-val" if ok is False else "row-val"))
+        if muted:
+            sc.add_class("muted-val")
+        else:
+            sc.add_class("ok-val" if ok is True else ("warn-val" if ok is False else "row-val"))
         lbl.set_text(text)
 
     def on_toggle_eye(self, _btn: Gtk.Button, key: str) -> None:
@@ -680,14 +684,14 @@ class OneExitStatusWindow(Gtk.Window):
             return text
         left, rest = text.split("(", 1)
         _ip, right = rest.split(")", 1)
-        return f"{left}(***.***.***.***){right}"
+        return f"{left.strip()} {right.strip()}".strip()
 
-    def _mask_upstream(self, text: str) -> str:
-        if self.reveal_upstream or text in ("—", "None", "Not configured", ""):
-            return text
-        if ":" in text:
-            return "***.***.***.***:****"
-        return "***.***.***.***"
+    def _mask_upstream(self, text: str) -> tuple[str, bool]:
+        if text in ("—", "None", "Not configured", ""):
+            return text, True
+        if self.reveal_upstream:
+            return text, False
+        return "Hidden", True
 
     def _apply_status(self, running: str | None, stack_running: str | None, pref: str, health: dict[str, str | bool]) -> bool:
         self._last_status = (running, stack_running, pref, health)
@@ -702,7 +706,8 @@ class OneExitStatusWindow(Gtk.Window):
 
         self._set_val(self.val_mihomo, str(health["mihomo_text"]), bool(health["mihomo_ok"]) if (running or stack_running or pref) == "proxy" else None)
         self._set_val(self.val_tailscale, self._mask_exit_text(str(health["exit_text"])), bool(health["ts_ok"]))
-        self._set_val(self.val_upstream, self._mask_upstream(str(health["upstream"])), None)
+        up_text, up_muted = self._mask_upstream(str(health["upstream"]))
+        self._set_val(self.val_upstream, up_text, None, muted=up_muted)
 
         for b in (self.btn_proxy, self.btn_direct):
             sc = b.get_style_context()
