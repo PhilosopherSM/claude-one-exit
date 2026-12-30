@@ -69,6 +69,7 @@ def _build_css(dark: bool, scale: float = 1.0) -> bytes:
     sub = "#94a3b8" if dark else "#475569"
     hdr = "#11151d" if dark else "#ffffff"
     icon_hover = "#1e2433" if dark else "#e2e8f0"
+    seg_bg = "#11151d" if dark else "#e5eaf2"
     stop_hover = "#2b161b" if dark else "#fef2f2"
     start_hover = "#0d281f" if dark else "#ecfdf5"
     base_px = round(14 * scale)
@@ -90,13 +91,14 @@ headerbar {{ background-image: none; background-color: {hdr}; color: {fg}; borde
 .row-val {{ color: {fg}; font-size: {val_px}px; font-weight: 700; }}
 .ok-val {{ color: #10b981; font-size: {val_px}px; font-weight: 700; }}
 .warn-val {{ color: #ef4444; font-size: {val_px}px; font-weight: 700; }}
-.mode-btn {{ background-image: none; background-color: {card}; color: {fg}; border: 1px solid {border}; border-radius: 10px; padding: {pad_v}px {pad_h}px; font-size: {key_px}px; font-weight: 600; box-shadow: none; }}
-.mode-btn:hover {{ background-color: {card_hover}; border-color: #3b82f6; }}
+.seg-box {{ background-color: {seg_bg}; border: 1px solid {border}; border-radius: 11px; padding: 3px; }}
+.mode-btn {{ background-image: none; background-color: transparent; color: {sub}; border: 1px solid transparent; border-radius: 8px; padding: {pad_v - 2}px {pad_h}px; font-size: {key_px}px; font-weight: 600; box-shadow: none; }}
+.mode-btn:hover {{ color: {fg}; background-color: {card_hover}; }}
 .mode-btn:active {{ background-color: {card_active}; }}
-.mode-proxy-active {{ background-image: none; background-color: #10b981; color: #ffffff; border: 1px solid #059669; border-radius: 10px; padding: {pad_v}px {pad_h}px; font-size: {key_px}px; font-weight: 700; box-shadow: none; }}
+.mode-proxy-active {{ background-image: none; background-color: #10b981; color: #ffffff; border: 1px solid #059669; border-radius: 8px; padding: {pad_v - 2}px {pad_h}px; font-size: {key_px}px; font-weight: 700; box-shadow: none; }}
 .mode-proxy-active:hover {{ background-color: #059669; }}
 .mode-proxy-active:active {{ background-color: #047857; }}
-.mode-direct-active {{ background-image: none; background-color: #2563eb; color: #ffffff; border: 1px solid #1d4ed8; border-radius: 10px; padding: {pad_v}px {pad_h}px; font-size: {key_px}px; font-weight: 700; box-shadow: none; }}
+.mode-direct-active {{ background-image: none; background-color: #2563eb; color: #ffffff; border: 1px solid #1d4ed8; border-radius: 8px; padding: {pad_v - 2}px {pad_h}px; font-size: {key_px}px; font-weight: 700; box-shadow: none; }}
 .mode-direct-active:hover {{ background-color: #1d4ed8; }}
 .mode-direct-active:active {{ background-color: #1e40af; }}
 .start-btn {{ background-image: none; background-color: {card}; color: #10b981; border: 1px solid #10b981; border-radius: 10px; padding: {pad_v}px {pad_h}px; font-size: {key_px}px; font-weight: 700; box-shadow: none; }}
@@ -147,6 +149,28 @@ def get_running_mode() -> str | None:
     except Exception:
         pass
     return None
+
+
+def get_any_stack_running() -> str | None:
+    """Return 'proxy' or 'direct' if any gateway/desktop container of that stack is running."""
+    try:
+        out = subprocess.check_output(
+            ["docker", "ps", "--format", "{{.Names}}"], stderr=subprocess.DEVNULL, text=True, timeout=3
+        )
+        names = set(out.splitlines())
+        if names & {PROXY_CONTAINER, PROXY_TAILSCALE, PROXY_MIHOMO}:
+            return "proxy"
+        if names & {DIRECT_CONTAINER, DIRECT_TAILSCALE}:
+            return "direct"
+    except Exception:
+        pass
+    return None
+
+
+def stack_containers_for(mode: str) -> list[str]:
+    if mode == "proxy":
+        return [PROXY_CONTAINER, PROXY_TAILSCALE, PROXY_MIHOMO]
+    return [DIRECT_CONTAINER, DIRECT_TAILSCALE]
 
 
 def container_for(mode: str) -> str:
@@ -349,27 +373,34 @@ class OneExitStatusWindow(Gtk.Window):
         card.attach(k_exp, 0, len(rows), 1, 1)
         card.attach(exp_box, 1, len(rows), 1, 1)
 
-        # Mode & Lifecycle Controls
-        controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        # Mode Segmented Selector (left) + Lifecycle Controls (right)
+        controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+
+        seg_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=3)
+        seg_box.set_homogeneous(True)
+        seg_box.get_style_context().add_class("seg-box")
         self.btn_proxy = Gtk.Button(label="Proxy Mode")
         self.btn_proxy.connect("clicked", lambda _: self.on_set_mode("proxy"))
-        controls.pack_start(self.btn_proxy, True, True, 0)
+        seg_box.pack_start(self.btn_proxy, True, True, 0)
 
         self.btn_direct = Gtk.Button(label="Direct Mode")
         self.btn_direct.connect("clicked", lambda _: self.on_set_mode("direct"))
-        controls.pack_start(self.btn_direct, True, True, 0)
+        seg_box.pack_start(self.btn_direct, True, True, 0)
+        controls.pack_start(seg_box, True, True, 0)
 
+        power_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.btn_start = Gtk.Button(label="Start")
         self.btn_start.set_tooltip_text("Start gateway & workspace containers for the selected mode")
         self.btn_start.get_style_context().add_class("start-btn")
         self.btn_start.connect("clicked", self.on_start_container)
-        controls.pack_start(self.btn_start, False, False, 0)
+        power_box.pack_start(self.btn_start, False, False, 0)
 
         self.btn_stop = Gtk.Button(label="Stop")
-        self.btn_stop.set_tooltip_text("Stop the running desktop container")
+        self.btn_stop.set_tooltip_text("Stop workspace and routing containers (desktop, tailscale, mihomo)")
         self.btn_stop.get_style_context().add_class("stop-btn")
         self.btn_stop.connect("clicked", self.on_stop_container)
-        controls.pack_start(self.btn_stop, False, False, 0)
+        power_box.pack_start(self.btn_stop, False, False, 0)
+        controls.pack_end(power_box, False, False, 0)
         root.pack_start(controls, False, False, 0)
 
         self.toast = Gtk.Label(label="Start workspace here, then launch apps via WSLg Dashboard or Start Menu.", xalign=0)
@@ -586,6 +617,7 @@ class OneExitStatusWindow(Gtk.Window):
             self._apply_status(
                 "proxy",
                 "proxy",
+                "proxy",
                 {
                     "mihomo_ok": True,
                     "mihomo_text": "Healthy ✓",
@@ -598,9 +630,10 @@ class OneExitStatusWindow(Gtk.Window):
 
         def worker() -> None:
             running = get_running_mode()
+            stack_running = get_any_stack_running()
             pref = get_preferred_mode()
-            health = check_network_health(running or pref)
-            GLib.idle_add(self._apply_status, running, pref, health)
+            health = check_network_health(running or stack_running or pref)
+            GLib.idle_add(self._apply_status, running, stack_running, pref, health)
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -611,14 +644,17 @@ class OneExitStatusWindow(Gtk.Window):
         sc.add_class("ok-val" if ok is True else ("warn-val" if ok is False else "row-val"))
         lbl.set_text(text)
 
-    def _apply_status(self, running: str | None, pref: str, health: dict[str, str | bool]) -> bool:
+    def _apply_status(self, running: str | None, stack_running: str | None, pref: str, health: dict[str, str | bool]) -> bool:
         self.active_mode = running
+        self.stack_mode = stack_running
         if running:
             self._set_val(self.val_container, f"Running ({running.title()})", True)
+        elif stack_running:
+            self._set_val(self.val_container, f"Gateway Only ({stack_running.title()})", None)
         else:
             self._set_val(self.val_container, f"Stopped ({pref.title()} selected)", None)
 
-        self._set_val(self.val_mihomo, str(health["mihomo_text"]), bool(health["mihomo_ok"]) if (running or pref) == "proxy" else None)
+        self._set_val(self.val_mihomo, str(health["mihomo_text"]), bool(health["mihomo_ok"]) if (running or stack_running or pref) == "proxy" else None)
         self._set_val(self.val_tailscale, str(health["exit_text"]), bool(health["ts_ok"]))
         self._set_val(self.val_upstream, str(health["upstream"]), None)
 
@@ -634,7 +670,7 @@ class OneExitStatusWindow(Gtk.Window):
             self.btn_direct.get_style_context().add_class("mode-direct-active")
 
         self.btn_start.set_sensitive((running is None) and (not self._busy))
-        self.btn_stop.set_sensitive((running is not None) and (not self._busy))
+        self.btn_stop.set_sensitive((stack_running is not None) and (not self._busy))
         return False
 
     def on_start_container(self, _btn: Gtk.Button) -> None:
@@ -681,11 +717,11 @@ class OneExitStatusWindow(Gtk.Window):
             if resp != Gtk.ResponseType.OK:
                 return
 
-            container = container_for(self.active_mode)
-            self.toast.set_text(f"Stopping {container} and switching to {mode.title()}...")
+            targets = stack_containers_for(self.active_mode)
+            self.toast.set_text(f"Stopping {self.active_mode.title()} stack and switching to {mode.title()}...")
 
             def worker() -> None:
-                subprocess.run(["docker", "stop", container], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                subprocess.run(["docker", "stop"] + targets, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 set_preferred_mode(mode)
                 GLib.idle_add(lambda: (self.refresh_status(), self.toast.set_text(f"Switched to {mode.title()} Mode."), False)[2])
 
@@ -697,14 +733,24 @@ class OneExitStatusWindow(Gtk.Window):
         self.toast.set_text(f"Mode set to {mode.title()}.")
 
     def on_stop_container(self, _btn: Gtk.Button) -> None:
-        if not self.active_mode:
+        target_mode = self.active_mode or getattr(self, "stack_mode", None)
+        if not target_mode or self._busy:
             return
-        container = container_for(self.active_mode)
-        self.toast.set_text(f"Stopping {container}...")
+        targets = stack_containers_for(target_mode)
+        self._busy = True
+        self.btn_stop.set_sensitive(False)
+        self.toast.set_text(f"Stopping {target_mode.title()} workspace & routing containers...")
 
         def worker() -> None:
-            subprocess.run(["docker", "stop", container], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            GLib.idle_add(lambda: (self.refresh_status(), self.toast.set_text(f"Stopped {container}."), False)[2])
+            subprocess.run(["docker", "stop"] + targets, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            def done() -> bool:
+                self._busy = False
+                self.refresh_status()
+                self.toast.set_text(f"Stopped all {target_mode.title()} containers.")
+                return False
+
+            GLib.idle_add(done)
 
         threading.Thread(target=worker, daemon=True).start()
 
