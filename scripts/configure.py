@@ -86,6 +86,30 @@ def prompt_exit_node() -> str:
             print("   Invalid IPv4 address. Example: 100.64.0.10 (or press Enter to skip).")
 
 
+def normalize_host_path(raw: str) -> str:
+    """Convert a Windows path (e.g. D:\\DockerExport) or WSL path into a clean WSL path."""
+    s = raw.strip().strip('"').strip("'")
+    if not s:
+        return ""
+    if len(s) >= 2 and s[1] == ":" and s[0].isalpha():
+        drive = s[0].lower()
+        rest = s[2:].replace("\\", "/").lstrip("/")
+        return f"/mnt/{drive}/{rest}" if rest else f"/mnt/{drive}"
+    return s
+
+
+def prompt_export_dir() -> str:
+    print("\n4. Shared Export Folder (mounted inside Docker at /export for easy file exchange)")
+    default_dir = str(pathlib.Path.home() / "DockerExport")
+    val = input(f"   Enter Windows/WSL path (e.g. D:\\DockerExport) or press Enter for {default_dir}: ").strip()
+    chosen = normalize_host_path(val) if val else default_dir
+    try:
+        pathlib.Path(chosen).mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+    return chosen
+
+
 def write_workbench_toml(target: pathlib.Path, timezone: str, locale: str) -> None:
     pkgs = ", ".join(f'"{p}"' for p in DEFAULT_PACKAGES)
     content = (
@@ -123,17 +147,23 @@ def main(argv: list[str] | None = None) -> int:
     tz = prompt_timezone()
     loc = prompt_locale()
     exit_ip = prompt_exit_node()
+    export_dir = prompt_export_dir()
 
     write_workbench_toml(target, tz, loc)
     if exit_ip:
         exit_file = ROOT_DIR / "direct" / "exit-node.local"
         exit_file.parent.mkdir(parents=True, exist_ok=True)
         exit_file.write_text(exit_ip + "\n", encoding="utf-8")
+    if export_dir:
+        exp_file = ROOT_DIR / "direct" / "export-dir.local"
+        exp_file.parent.mkdir(parents=True, exist_ok=True)
+        exp_file.write_text(export_dir + "\n", encoding="utf-8")
 
     print("\nSetup complete:")
     print(f"  - Workbench config : {target}")
     print(f"  - Timezone         : {tz}")
     print(f"  - Locale           : {loc}")
+    print(f"  - Export folder    : {export_dir} -> /export (saved to direct/export-dir.local)")
     if exit_ip:
         print(f"  - Exit node IP     : {exit_ip} (saved to direct/exit-node.local)")
     else:

@@ -317,6 +317,30 @@ class OneExitStatusWindow(Gtk.Window):
             card.attach(k, 0, idx, 1, 1)
             card.attach(v, 1, idx, 1, 1)
 
+        # Shared Export Folder row (host folder <-> /export inside container)
+        k_exp = Gtk.Label(label="Export Folder:", xalign=0)
+        k_exp.get_style_context().add_class("row-key")
+        exp_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.val_export = Gtk.Label(label=self._display_export_dir(), xalign=0)
+        self.val_export.get_style_context().add_class("row-val")
+        self.val_export.set_ellipsize(3)
+        self.val_export.set_hexpand(True)
+        exp_box.pack_start(self.val_export, True, True, 0)
+
+        btn_open_exp = Gtk.Button(label="Open")
+        btn_open_exp.set_tooltip_text("Open shared export folder in Windows Explorer")
+        btn_open_exp.get_style_context().add_class("icon-btn")
+        btn_open_exp.connect("clicked", self.on_open_export)
+        exp_box.pack_start(btn_open_exp, False, False, 0)
+
+        btn_chg_exp = Gtk.Button(label="Change...")
+        btn_chg_exp.set_tooltip_text("Choose host folder mapped to /export inside Docker")
+        btn_chg_exp.get_style_context().add_class("icon-btn")
+        btn_chg_exp.connect("clicked", self.on_change_export)
+        exp_box.pack_start(btn_chg_exp, False, False, 0)
+        card.attach(k_exp, 0, len(rows), 1, 1)
+        card.attach(exp_box, 1, len(rows), 1, 1)
+
         # Mode & Lifecycle Controls
         controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self.btn_proxy = Gtk.Button(label="Proxy Mode")
@@ -382,6 +406,82 @@ class OneExitStatusWindow(Gtk.Window):
                 self.reset_scale()
                 return True
         return False
+
+    def _get_export_dir(self) -> str:
+        exp_file = WORKBENCH_ROOT / "direct" / "export-dir.local"
+        if exp_file.is_file():
+            val = exp_file.read_text(encoding="utf-8", errors="ignore").strip()
+            if val:
+                return val
+        local_yaml = WORKBENCH_ROOT / "upstream-proxy" / "desktop.local.yaml"
+        if local_yaml.is_file():
+            lines = local_yaml.read_text(encoding="utf-8", errors="ignore").splitlines()
+            for i, line in enumerate(lines):
+                if "target: /export" in line and i > 0 and "source:" in lines[i - 1]:
+                    return lines[i - 1].split("source:", 1)[1].strip().strip('"').strip("'")
+        return ""
+
+    def _display_export_dir(self) -> str:
+        p = self._get_export_dir()
+        if not p:
+            return "Not configured"
+        if p.startswith("/mnt/") and len(p) >= 6 and p[5].isalpha():
+            drive = p[5].upper()
+            rest = p[6:].replace("/", "\\")
+            return f"{drive}:{rest} → /export"
+        return f"{p} → /export"
+
+    def on_open_export(self, _btn: Gtk.Button) -> None:
+        p = self._get_export_dir()
+        if not p or not os.path.isdir(p):
+            self.toast.set_text("Export folder not configured yet — click Change... to choose one.")
+            return
+        explorer = "/mnt/c/Windows/explorer.exe"
+        if os.path.exists(explorer):
+            try:
+                win_path = subprocess.check_output(["wslpath", "-w", p], text=True, timeout=2).strip()
+                subprocess.Popen([explorer, win_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return
+            except Exception:
+                pass
+        subprocess.Popen(["xdg-open", p], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def on_change_export(self, _btn: Gtk.Button) -> None:
+        dlg = Gtk.FileChooserDialog(
+            title="Select Shared Export Folder (mapped to /export)",
+            transient_for=self,
+            action=Gtk.FileChooserAction.SELECT_FOLDER,
+        )
+        dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, "Select", Gtk.ResponseType.OK)
+        cur = self._get_export_dir()
+        if cur and os.path.isdir(cur):
+            dlg.set_current_folder(cur)
+        elif os.path.isdir("/mnt/d"):
+            dlg.set_current_folder("/mnt/d")
+        resp = dlg.run()
+        chosen = dlg.get_filename() if resp == Gtk.ResponseType.OK else None
+        dlg.destroy()
+        if not chosen:
+            return
+
+        exp_file = WORKBENCH_ROOT / "direct" / "export-dir.local"
+        exp_file.parent.mkdir(parents=True, exist_ok=True)
+        exp_file.write_text(chosen + "\n", encoding="utf-8")
+
+        local_yaml = WORKBENCH_ROOT / "upstream-proxy" / "desktop.local.yaml"
+        if local_yaml.is_file():
+            lines = local_yaml.read_text(encoding="utf-8", errors="ignore").splitlines()
+            changed = False
+            for i, line in enumerate(lines):
+                if "target: /export" in line and i > 0 and "source:" in lines[i - 1]:
+                    indent = lines[i - 1].split("source:", 1)[0]
+                    lines[i - 1] = f"{indent}source: {chosen}"
+                    changed = True
+            if changed:
+                local_yaml.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+        self.val_export.set_text(self._display_export_dir())
+        self.toast.set_text("Export folder updated. Stop & Start container to apply new mount.")
 
     def on_toggle_theme(self, _btn: Gtk.Button) -> None:
         self.dark = not self.dark
