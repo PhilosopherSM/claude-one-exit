@@ -1,10 +1,15 @@
 FROM node:22-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee
 
 USER root
-ARG WORKBENCH_PACKAGES="claude-desktop firefox-esr thunar fonts-noto-cjk"
+ARG WORKBENCH_PACKAGES="claude-desktop firefox-esr thunar xfce4-terminal pulseaudio-utils fonts-noto-cjk"
 RUN set -eu; set -f; \
     apt-get update; \
-    apt-get install -y --no-install-recommends ca-certificates curl dbus fonts-liberation; \
+    apt-get install -y --no-install-recommends ca-certificates curl dbus fonts-liberation sudo python3 python3-gi gir1.2-gtk-3.0 adwaita-icon-theme; \
+    usermod -aG sudo node; \
+    printf '%s\n' 'Defaults:node timestamp_type=tty' 'node ALL=(ALL:ALL) PASSWD: ALL' > /etc/sudoers.d/node; \
+    chmod 0440 /etc/sudoers.d/node; \
+    sed -i 's/^#force_color_prompt=yes/force_color_prompt=yes/' /etc/skel/.bashrc; \
+    cp /etc/skel/.bashrc /home/node/.bashrc && chown node:node /home/node/.bashrc; \
     case " $WORKBENCH_PACKAGES " in *" claude-desktop "*) \
         apt-get install -y --no-install-recommends gpg gnome-keyring libsecret-tools dbus-bin; \
         key=/usr/share/keyrings/claude-desktop-archive-keyring.asc; \
@@ -30,5 +35,45 @@ RUN set -eu; apt-get update; \
         grep -Fxq "$WORKBENCH_LOCALE UTF-8" /usr/share/i18n/SUPPORTED; \
         localedef -i "${WORKBENCH_LOCALE%.UTF-8}" -f UTF-8 "$WORKBENCH_LOCALE"; \
     fi; \
+    printf '%s\n' \
+        '[Desktop Entry]' \
+        'Version=1.0' \
+        'Type=Application' \
+        'Name=Console (Windows)' \
+        'Comment=Open this Docker container shell in Windows Terminal' \
+        'Exec=/bin/bash' \
+        'Icon=utilities-terminal' \
+        'Terminal=true' \
+        'Categories=System;TerminalEmulator;' \
+        > /usr/share/applications/docker-console-windows.desktop; \
+    printf '%s\n' \
+        '[Desktop Entry]' \
+        'Version=1.0' \
+        'Type=Application' \
+        'Name=Console' \
+        'Comment=Native Linux console inside this Docker container' \
+        'Exec=xfce4-terminal --working-directory=/workspace' \
+        'Icon=utilities-terminal' \
+        'Terminal=false' \
+        'Categories=System;TerminalEmulator;' \
+        > /usr/share/applications/docker-console.desktop; \
+    if [ -f /usr/share/applications/com.anthropic.Claude.desktop ]; then \
+        sed -i 's|^Exec=claude-desktop %U|Exec=claude-desktop --ozone-platform=wayland --disable-setuid-sandbox --enable-wayland-ime --wayland-text-input-version=3 --password-store=gnome-libsecret %U|' /usr/share/applications/com.anthropic.Claude.desktop; \
+    fi; \
+    printf '%s\n' \
+        '<?xml version="1.0"?>' \
+        '<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">' \
+        '<fontconfig>' \
+        '  <match target="font">' \
+        '    <edit name="antialias" mode="assign"><bool>true</bool></edit>' \
+        '    <edit name="hinting" mode="assign"><bool>true</bool></edit>' \
+        '    <edit name="hintstyle" mode="assign"><const>hintslight</const></edit>' \
+        '    <edit name="rgba" mode="assign"><const>rgb</const></edit>' \
+        '  </match>' \
+        '  <alias><family>sans-serif</family><prefer><family>Liberation Sans</family><family>Noto Sans CJK SC</family></prefer></alias>' \
+        '  <alias><family>serif</family><prefer><family>Liberation Serif</family><family>Noto Serif CJK SC</family></prefer></alias>' \
+        '  <alias><family>monospace</family><prefer><family>Liberation Mono</family><family>Noto Sans Mono CJK SC</family></prefer></alias>' \
+        '</fontconfig>' > /etc/fonts/local.conf; \
+    fc-cache -f || true; \
     rm -rf /var/lib/apt/lists/*
 USER node

@@ -1,4 +1,6 @@
 #!/bin/bash
+guard="$(dirname "$(realpath "$0")")/Direct-Guard.ps1"
+/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -File "$(wslpath -w "$guard")" || exit 1
 set -euo pipefail
 
 app=${1:?Specify claude, firefox, terminal, files or prepare}
@@ -57,6 +59,12 @@ if [[ ! -s "$node_file" ]]; then
     exit 1
 fi
 expected_node=$(cat "$node_file")
+proxy_project=${ONE_EXIT_PROXY_PROJECT:-one-exit-proxy}
+busy=$(docker ps --format '{{.Names}}' --filter "name=^/${proxy_project}-desktop-1$")
+if [[ -n "$busy" ]]; then
+  echo "Shared profile in use. Quit the apps and stop $busy first." >&2
+  exit 1
+fi
 gateway=hk-tailscale-tailscale-1
 browser=hk-browser-session-browser-1
 if [[ $(docker inspect -f '{{.State.Health.Status}}' "$gateway" 2>/dev/null || true) != healthy ]]; then

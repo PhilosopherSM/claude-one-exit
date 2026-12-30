@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 240" width="880" height="240">
+  <defs>
+    <style>
+      .bg { fill: #f8fafc; stroke: #e2e8f0; stroke-width: 1.5; }
+      .card { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.5; }
+      .gw { fill: #eff6ff; stroke: #3b82f6; stroke-width: 1.6; }
+      .direct { fill: #ecfdf5; stroke: #10b981; stroke-width: 1.5; }
+      .proxy { fill: #f5f3ff; stroke: #8b5cf6; stroke-width: 1.5; }
+      .exit { fill: #ffffff; stroke: #64748b; stroke-width: 1.5; }
+      .vol { fill: #f1f5f9; stroke: #cbd5e1; stroke-width: 1.2; }
+      .h { font-family: Arial, Helvetica, "DejaVu Sans", sans-serif; font-size: 14px; font-weight: 700; fill: #0f172a; text-anchor: middle; }
+      .h-sm { font-family: Arial, Helvetica, "DejaVu Sans", sans-serif; font-size: 12.5px; font-weight: 700; fill: #0f172a; text-anchor: middle; }
+      .sub { font-family: Arial, Helvetica, "DejaVu Sans", sans-serif; font-size: 11.5px; fill: #64748b; text-anchor: middle; }
+      .tag { font-family: Arial, Helvetica, "DejaVu Sans", sans-serif; font-size: 11.5px; font-weight: 700; fill: #2563eb; text-anchor: middle; }
+    </style>
+  </defs>
+
+  <rect class="bg" x="1" y="1" width="878" height="238" rx="16"/>
+
+  <rect class="card" x="28" y="34" width="168" height="92" rx="12"/>
+  <text class="h" x="112" y="74">App Container</text>
+  <text class="sub" x="112" y="96">Claude · Firefox · Shell</text>
+
+  <rect class="vol" x="28" y="150" width="168" height="56" rx="10"/>
+  <text class="h-sm" x="112" y="175">Shared Volumes</text>
+  <text class="sub" x="112" y="194">Persistent + /export</text>
+  <line x1="112" y1="126" x2="112" y2="150" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="4 3"/>
+
+  <line x1="196" y1="80" x2="236" y2="80" stroke="#3b82f6" stroke-width="2"/>
+  <polygon points="236,74 248,80 236,86" fill="#3b82f6"/>
+
+  <rect class="gw" x="250" y="34" width="184" height="92" rx="12"/>
+  <text class="h" x="342" y="68">Tailscale Gateway</text>
+  <text class="tag" x="342" y="90">OUTPUT DROP</text>
+  <text class="sub" x="342" y="110">IPv6 Off · Kill-Switch</text>
+
+  <line x1="434" y1="66" x2="484" y2="66" stroke="#10b981" stroke-width="2"/>
+  <polygon points="484,60 496,66 484,72" fill="#10b981"/>
+
+  <line x1="434" y1="102" x2="460" y2="102" stroke="#8b5cf6" stroke-width="2"/>
+  <line x1="460" y1="102" x2="460" y2="168" stroke="#8b5cf6" stroke-width="2"/>
+  <line x1="460" y1="168" x2="484" y2="168" stroke="#8b5cf6" stroke-width="2"/>
+  <polygon points="484,162 496,168 484,174" fill="#8b5cf6"/>
+
+  <rect class="direct" x="498" y="36" width="154" height="60" rx="11"/>
+  <text class="h" x="575" y="63">Direct Mode</text>
+  <text class="sub" x="575" y="82">Direct WireGuard</text>
+
+  <rect class="proxy" x="498" y="138" width="154" height="60" rx="11"/>
+  <text class="h" x="575" y="165">Mihomo Proxy</text>
+  <text class="sub" x="575" y="184">Encrypted transport</text>
+
+  <line x1="652" y1="66" x2="682" y2="66" stroke="#10b981" stroke-width="2"/>
+  <line x1="682" y1="66" x2="682" y2="112" stroke="#10b981" stroke-width="2"/>
+  <line x1="652" y1="168" x2="682" y2="168" stroke="#8b5cf6" stroke-width="2"/>
+  <line x1="682" y1="168" x2="682" y2="124" stroke="#8b5cf6" stroke-width="2"/>
+  <line x1="682" y1="118" x2="704" y2="118" stroke="#475569" stroke-width="2"/>
+  <polygon points="704,112 716,118 704,124" fill="#475569"/>
+
+  <rect class="exit" x="718" y="74" width="134" height="88" rx="12"/>
+  <text class="h" x="785" y="112">Exit Node</text>
+  <text class="sub" x="785" y="134">→ Internet</text>
+</svg>

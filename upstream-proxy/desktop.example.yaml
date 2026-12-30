@@ -1,0 +1,27 @@
+# Copy this file to `desktop.local.yaml` (gitignored) to share the Direct mode
+# persistent volumes with Upstream Proxy mode.
+services:
+  desktop:
+    image: hk-browser-session-browser:latest
+    environment:
+      TZ: UTC
+    tmpfs: !override
+      - /run/desktop:uid=1000,gid=1000,mode=0700,size=64m
+    volumes:
+      - {type: volume, source: browser-home, target: /home/node, volume: {nocopy: true}}
+      - {type: volume, source: claude-code-home, target: /home/node/.claude, volume: {nocopy: true}}
+      - {type: volume, source: claude-profile, target: /home/node/.config/Claude, volume: {nocopy: true}}
+      - {type: volume, source: workspace, target: /workspace, volume: {nocopy: true}}
+      - {type: volume, source: workadmin-home, target: /home/workadmin, volume: {nocopy: true}}
+      - type: bind
+        source: /mnt/d/DockerCopy
+        target: /export
+        bind: {create_host_path: false}
+      - ../direct/resolv.conf:/etc/resolv.conf:ro
+
+volumes:
+  browser-home: {external: true, name: hk-browser-session_browser-home}
+  claude-code-home: {external: true, name: hk-browser-session_claude-code-home}
+  claude-profile: {external: true, name: hk-browser-session_claude-profile}
+  workadmin-home: {external: true, name: hk-browser-session_workadmin-home}
+  workspace: {external: true, name: hk-browser-session_workspace}

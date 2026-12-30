@@ -1,5 +1,5 @@
 port: 7890
-bind-address: 172.29.61.2
+bind-address: 172.29.62.2
 allow-lan: true
 ipv6: false
 mode: rule
@@ -7,7 +7,7 @@ log-level: info
 proxies:
   - name: UPSTREAM
     type: http
-    server: 172.29.62.2
+    server: 172.29.63.2
     port: 7890
 rules:
   - DOMAIN-SUFFIX,tailscale.com,UPSTREAM

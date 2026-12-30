@@ -1,51 +1,127 @@
+<div align="center">
+
 # Claude One Exit
 
-[English](README.md) · **简体中文**
+在隔离的 WSLg + Docker 工作台中运行 Claude Desktop、Claude Code 与 Firefox —— 所有流量强制经由单一已验证 Tailscale 出口节点，直连与上游代理双模式共用同一套持久化数据。
 
-在 Windows 上用 Docker 运行 Claude Desktop、Claude Code 和 Firefox。每个应用都通过 WSLg 打开独立窗口。项目可以留在原来的 Windows 文件夹里，你用本地编辑器改代码，Claude 在 Linux 中对同一份文件运行测试。
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ed?style=flat-square)](#)
+[![Tailscale](https://img.shields.io/badge/Network-Single%20Exit%20Node-34d399?style=flat-square)](#)
+[![WSLg](https://img.shields.io/badge/Display-Native%20Wayland-a78bfa?style=flat-square)](#)
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red?style=flat-square)](LICENSE)
 
-这些应用共用一个 Tailscale 网关。在 [Claude 支持的地区](https://www.anthropic.com/legal/supported-regions) 切换网络时，可以继续通过选定的出口节点访问互联网。
+[English](README.md) | 简体中文
 
-## 选择连接方式
+<br/>
 
-| 网络条件 | 安装方式 |
-| --- | --- |
-| 本地网络能直接连接 Tailscale | 使用[直连版](direct/README.md)，按下方步骤安装。 |
-| Tailscale 需要经过上游代理 | 使用[代理版](upstream-proxy/README.md)，先配置 Mihomo。此版本仍在实验阶段。 |
+![Claude One Exit 架构图](assets/architecture.zh-CN.svg)
 
-“直连版”指连接 Tailscale 时无需配置上游代理。Tailscale 到出口节点的链路仍可能使用中继。
+<br/>
 
-## 第一次使用
+<img src="assets/screenshot.png" alt="One Exit 网络状态与模式控制面板" width="460" />
 
-1. 安装 Docker Desktop 和 WSL 2，发行版使用名为 `Ubuntu` 的 Ubuntu 24.04。开启 Linux 容器和 Ubuntu 的 WSL 集成，准备好已获批准的 Tailscale 出口节点。
-2. 将仓库克隆或解压到固定的 Windows 文件夹。开始菜单快捷方式会引用这个位置。
-3. 如需自选应用、共享目录、时区或语言，复制 [workbench.example.toml](workbench.example.toml) 为 `workbench.local.toml` 后编辑。默认包含 Claude Desktop、Firefox 和 Thunar，使用纽约时间和 `C.UTF-8`。
-4. 双击 [Setup.cmd](Setup.cmd)。按提示登录 Tailscale，从列表中填入出口节点的 **Tailscale IPv4 地址**。安装器会显示映射到 `/export` 的 Windows 路径。
-5. 从开始菜单打开 **Terminal (Docker)**，执行 `curl -4 -fsS https://api.ipify.org`，与出口节点所在地实际查到的公网 IPv4 比较。这里比较的是公网地址。
-6. 打开 **Claude (Docker)**，进入 **Code**，选择容器里的项目目录。需要浏览器登录时，用 **Firefox (Docker)** 走同一网关。
+</div>
 
-## 使用已有项目
+---
 
-例如项目在 `D:\Research`，把下面这段加到本地 TOML，重新运行安装器。自定义共享清单会替换默认共享，仍需使用 `/export` 时请把它也列进去。
+## 核心特性
 
-```toml
-[[shares]]
-windows = 'D:\Research'
-container = "/projects/research"
-read_only = false
+- **单出口零泄露路由** — 网关默认 `OUTPUT DROP`、cgroup 级白名单、禁 IPv6、阻断内网/RFC1918 出站。支持 **Direct（直连）** 与 **Upstream Proxy（Mihomo 上游代理）** 双模式：`MATCH,REJECT`、容器内 `dns.enable: false`、宿主机预解析 IPv4，以及 3 节点自动故障转移（`max-failed-times: 2`）。
+- **双模式共享持久化工作区与音频直通** — Direct 与 Proxy 共用同一套持久化数据卷（会话、浏览器配置、工作区）并由 `flock` 互斥锁保护，内置 WSLg PulseAudio 扬声器与麦克风直通（`/mnt/wslg/PulseServer`），宿主机项目目录映射到 `/export`。
+- **内核级 GUI 权限隔离** — GUI 应用（Claude、Firefox）均以 `setpriv --no-new-privs` 运行，在内核层阻断任何提权，同时在容器终端内保留密码保护的 `sudo`。
+
+---
+
+## 完整配置指南
+
+### 准备工作
+- Windows 11 + **WSL2 Ubuntu（WSLg）** + **Docker Desktop**（在 *Settings → Resources → WSL integration* 开启 Ubuntu）。
+- 一个 **Tailscale 账号**，以及一台可用作出口节点的远端设备（VPS / Apple TV / 家庭服务器）。
+
+### 第 1 步：配置 Tailscale 出口节点
+1. 在你的远端出口设备上开启出口节点广播：
+   ```bash
+   tailscale up --advertise-exit-node
+   ```
+2. 登录 **Tailscale 控制台（Admin Console）** → 批准该设备的 *Use as exit node* → 记下它的 Tailscale IPv4 地址（形如 `100.x.y.z`）。
+
+### 第 2 步：交互式引导配置与初始化（直连模式）
+1. **运行交互式配置向导**，设置容器时区、语言环境与可选的出口节点 IP（建议将时区设为与你的 Tailscale 出口节点一致；直接按回车跳过则安全默认采用 `America/New_York` + `en_US.UTF-8`）：
+   ```bash
+   python3 scripts/configure.py
+   ```
+   *（也可执行 `python3 scripts/configure.py --defaults` 一键写入纽约默认配置。）*
+2. 双击运行 `Setup.cmd`（或在 Ubuntu 终端执行 `bash setup.sh`）。
+3. 按提示在网关容器内完成 Tailscale 登录，并输入第 1 步的出口节点 IPv4（`100.x.y.z`）。
+4. 脚本会自动构建镜像、初始化持久化数据卷，并将本机配置写入 `direct/exit-node.local` 与 `direct/export-dir.local`。
+
+### 第 3 步：配置 Mihomo 上游代理模式 *（可选，受限网络专用）*
+当所在网络无法直连 Tailscale 时使用。Mihomo 仅承运 Tailscale 加密隧道，看不到任何明文业务流量。
+
+1. **在 Windows 宿主机生成 Mihomo 本地配置**：
+   ```powershell
+   pip install pyyaml
+   python upstream-proxy\generate-upstream.py --profile C:\你的订阅路径\subscription.yaml
+   ```
+   *（也可以手动复制 `upstream-proxy/.env.example` → `.env` 与 `upstream-proxy/upstream.example.yaml` → `upstream.local.yaml` 填入单个 IPv4 节点。）*
+2. **挂载共享数据卷**：将 [`upstream-proxy/desktop.example.yaml`](upstream-proxy/desktop.example.yaml) 复制为 `upstream-proxy/desktop.local.yaml`（按需修改时区 `TZ` 和 `/export` 映射路径）。
+3. **首次通过代理网关登录 Tailscale**（在 Ubuntu 终端执行）：
+   ```bash
+   cd upstream-proxy
+   docker compose up -d --wait tailscale
+   docker compose exec tailscale tailscale up --accept-dns=false
+   docker compose exec tailscale tailscale set --exit-node=<出口节点_100_IP>
+   printf '%s\n' '<出口节点_100_IP>' > exit-node.local
+   ```
+4. **验证出口 IP**（确认与你的出口节点公网 IP 一致）：
+   ```bash
+   docker compose --profile verify up -d --wait probe
+   docker compose exec probe curl -4 -fsS https://api.ipify.org
+   ```
+
+### 第 4 步：Windows 开始菜单、任务栏图标与可选 WSLg Dashboard
+1. **创建 Windows 开始菜单快捷方式**（自动从 SVG 生成 `.ico` 图标，并生成 **WSLg Dashboard**、**One Exit**、**Claude (Docker)**、**Firefox (Docker)**、**Terminal (Docker)** 5 个入口）：
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File gnome-wslg\Install-Docker-StartMenu.ps1
+   ```
+2. **注册 Windows 11 任务栏图标**（把任务栏默认的企鹅图标替换为自定义 `One Exit` 和 `WSLg Dashboard` 图标）：
+   ```bash
+   sudo bash scripts/register-wslg-icons.sh
+   ```
+3. **在桌面容器内安装 [WSLg Dashboard](https://github.com/PhilosopherSM/wslg-dashboard) *（可选）***：
+   在容器内安装 `python3 python3-gi gir1.2-gtk-3.0 adwaita-icon-theme` 与 `wslg-dashboard`（宿主机可直接 `sudo apt install ./wslg-dashboard.deb`）。面板会自动识别运行环境，容器内显示绿色 **`DOCKER · Workspace`**，宿主机显示蓝色 **`HOST · Ubuntu`**。
+
+---
+
+## 两种网络模式
+
+| 模式 | 流量路径 | 适用场景 |
+| :--- | :--- | :--- |
+| **Direct（直连）** | `应用容器 → Tailscale → 出口节点 → 互联网` | 可直连 Tailscale 的网络，延迟最低。 |
+| **Upstream Proxy（上游代理）** | `应用容器 → Tailscale 加密隧道 → [经 Mihomo 转发] → 出口节点 → 互联网` | 无法直连 Tailscale 的受限网络；Mihomo 仅承运加密隧道，看不到任何明文业务流量。运行 `python upstream-proxy/generate-upstream.py --profile <订阅.yaml>` 自动生成 3 节点故障转移配置。 |
+
+---
+
+<details>
+<summary><strong>架构、WSLg 显示优化与测试</strong></summary>
+
+### 个性化配置（`workbench.local.toml`）
+复制 [`workbench.example.toml`](workbench.example.toml) 为 `workbench.local.toml`，即可自定义附加软件包、时区、语言环境或共享宿主机目录。执行 `python3 profile.py --list` 查看生效配置。
+
+### WSLg 显示与输入体验优化（[`docs/display.md`](docs/display.md)）
+- **高分屏指针热点精准对齐**（`patches/weston-hotspot.patch`）— 修复 Weston 200% 缩放下的点击偏移。
+- **任务栏图标精确匹配**（`patches/weston-taskbar-app-id.patch`）— 保留完整 Wayland `app_id`，消除任务栏图标回退。
+- **TSF Direct-Commit 文本桥接（`WSLDVCPlugin`）** — 转发无预编辑（no-preedit）Windows TSF 文本提交（`GetTextAndPropertyUpdates`），一次性解决微软拼音/小鹤双拼直出中文标点，以及 **Openless / Hex / Windows 语音输入** 等语音转文字工具直接上屏到 WSLg 窗口的问题。
+- **截图剪贴板桥接**（`gnome-wslg/Bridge-Claude-Screenshot.ps1`）— 支持把 Windows 截图无缝粘贴进 Claude Desktop。
+
+### 文档与自动化测试
+- 安装与升级说明：[`docs/setup.md`](docs/setup.md)
+- 显示、输入法与 Weston 补丁：[`docs/display.md`](docs/display.md)
+- 安全与工程标准：[`docs/standards.md`](docs/standards.md)
+- 上游代理模式说明：[`upstream-proxy/README.md`](upstream-proxy/README.md)
+
+```bash
+# 运行单元、配置与脚本自动化检查
+python3 -m unittest discover -s tests -v
 ```
 
-在 Code 里打开 `/projects/research`。修改和删除会直接作用于 Windows 原文件。只供查阅的数据可设为 `read_only = true`。Linux 主目录、Claude 配置、Code 会话和 `/workspace` 用 Docker 卷保存，重建容器后仍可使用。删除卷前请先备份。
-
-## 日常使用
-
-- **启动。** 开始菜单里的 Claude 入口在后台运行。已有窗口时直接切回；新启动时检查 Docker、指定出口、共享网络命名空间和实际连通性，检查失败会停止启动。
-- **关窗。** 完整启动时，如果你尚未设置托盘偏好，启动器会默认关闭托盘驻留。关闭主窗口可能中断任务。需要后台运行时，在 Claude 桌面配置中将 `preferences.menuBarEnabled` 设为 `true`。同一个窗口可以管理多个 Code 会话。
-- **找回窗口。** 启动前已存在的桌面进程持续 15 秒没有窗口时，快捷方式会尝试重启一次，可能中断任务。[手动重启](direct/desktop/Restart-Claude.cmd)会要求确认。
-- **升级。** 保存工作并退出应用，更新仓库后重新运行安装器。启动器通过当前 Windows 账户的 DPAPI 解锁 GNOME Keyring，Claude 仍可能要求重新登录。
-
-## 适用范围
-
-防火墙限制普通应用通过隧道访问公网。网关自身需要联网，Windows 应用和云端工具各自使用独立连接。启动检查只能确认当时的网络状态。
-
-[显示与输入](docs/display.md)介绍截图粘贴、Windows 输入法、任务栏图标、光标缩放和实验性窗口激活修复。自定义 WSLg 组件需要单独安装。[部署手册](docs/setup.md) · [存储与网络](docs/standards.md)
+</details>

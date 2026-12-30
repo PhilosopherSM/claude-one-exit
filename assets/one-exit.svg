@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <!-- Pure cool midnight-indigo to deep ocean-teal -->
+    <linearGradient id="oeBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b1120"/>
+      <stop offset="56%" stop-color="#112240"/>
+      <stop offset="100%" stop-color="#0e4a52"/>
+    </linearGradient>
+    <!-- Crisp cool seafoam-cyan back shield -->
+    <linearGradient id="oeBack" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="48%" stop-color="#06b6d4"/>
+      <stop offset="100%" stop-color="#0284c7"/>
+    </linearGradient>
+    <!-- Pure flat white front shield -->
+    <linearGradient id="oeFront" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#f1f5f9"/>
+    </linearGradient>
+    <!-- Bright flat signal-green -> sky -> cobalt arrow gradient -->
+    <linearGradient id="oeFlow" x1="60" y1="67" x2="94" y2="67" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22c55e"/>
+      <stop offset="48%" stop-color="#0ea5e9"/>
+      <stop offset="100%" stop-color="#2563eb"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 1. Squircle canvas -->
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#oeBg)"/>
+
+  <!-- 2. Balanced cool-cyan back shield -->
+  <path d="M59 22 L93 34.5 V60.5 C93 82 79.5 96.5 59 104.5 C38.5 96.5 25 82 25 60.5 V34.5 Z"
+        fill="url(#oeBack)"/>
+
+  <!-- 3. Pure flat white front shield -->
+  <path d="M67 28 L101 40.5 V66 C101 87 87.5 101.5 67 109.5 C46.5 101.5 33 87 33 66 V40.5 Z"
+        fill="url(#oeFront)"/>
+
+  <!-- 4. 100% Flat, crisp, high-brightness signal-green status node (zero skeuomorphism, zero blur) -->
+  <circle cx="48" cy="67" r="8.6" fill="#22c55e" opacity="0.24"/>
+  <circle cx="48" cy="67" r="4.6" fill="#22c55e"/>
+
+  <!-- 5. Clean 4px white gap + flat fluid arrow -->
+  <path d="M60.6 67
+           C60.6 65.4 61.9 64.2 63.5 64.2
+           L83.4 63.6
+           L78.0 58.6
+           C76.8 57.5 76.7 55.6 77.8 54.4
+           C78.9 53.2 80.8 53.1 82.0 54.2
+           L93.4 64.8
+           C94.7 66.0 94.7 68.0 93.4 69.2
+           L82.0 79.8
+           C80.8 80.9 78.9 80.8 77.8 79.6
+           C76.7 78.4 76.8 76.5 78.0 75.4
+           L83.4 70.4
+           L63.5 69.8
+           C61.9 69.8 60.6 68.6 60.6 67 Z"
+        fill="url(#oeFlow)"/>
+</svg>

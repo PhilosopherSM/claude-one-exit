@@ -1,5 +1,14 @@
 #!/bin/bash
 set -euo pipefail
+exec 8>"$HOME/.one-exit-desktop.lock"
+flock -w 45 8 || exit 1
+proxy_project=${ONE_EXIT_PROXY_PROJECT:-one-exit-proxy}
+busy=$(docker ps --format '{{.Names}}' --filter "name=^/${proxy_project}-desktop-1$")
+if [[ -n "$busy" ]]; then
+  echo "Shared profile in use. Quit the apps and stop $busy first." >&2
+  exit 1
+fi
+
 
 base=$(dirname "$(realpath "$0")")
 if [[ -s "$base/../export-dir.local" ]]; then

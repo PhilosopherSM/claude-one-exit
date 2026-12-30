@@ -29,7 +29,7 @@ systemd-run --user --unit="$unit" --collect --setenv=DISPLAY=:0 \
     --setenv=XDG_CURRENT_DESKTOP=ubuntu:GNOME --setenv=XDG_SESSION_DESKTOP=ubuntu \
     --setenv=XDG_DATA_DIRS=/usr/share/ubuntu:/usr/local/share:/usr/share \
     --setenv=MUTTER_DEBUG_DUMMY_MODE_SPECS=1408x880 \
-    --setenv=LANG=C.UTF-8 --setenv=LANGUAGE=en_US:en --setenv=TZ=America/Chicago \
+    --setenv=LANG=C.UTF-8 --setenv=LANGUAGE=en_US:en --setenv=TZ="${TZ:-America/New_York}" \
     /usr/bin/gnome-session.distrib --session=ubuntu
 
 for attempt in {1..30}; do

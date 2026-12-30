@@ -19,11 +19,15 @@ if (-not [IO.File]::Exists($file)) {
     finally { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }
 }
 $bytes = [Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($file),$null,$scope)
-# Use a pipe so the unlock secret never appears in argv or the environment.
+if ($Container -notmatch '^[a-zA-Z0-9_.-]+$') { throw 'Invalid container name.' }
+# Fast path: if login keyring is already unlocked, nothing to do.
+$existing = & docker.exe --context desktop-linux exec $Container dbus-send --session --print-reply --reply-timeout=3000 --dest=org.freedesktop.secrets /org/freedesktop/secrets/collection/login org.freedesktop.DBus.Properties.Get string:org.freedesktop.Secret.Collection string:Locked 2>$null
+if ($LASTEXITCODE -eq 0 -and ($existing -match 'boolean false\s*$')) { exit 0 }
+# Kill any stale D-Bus-activated locked daemon so --unlock owns org.freedesktop.secrets cleanly.
+& docker.exe --context desktop-linux exec $Container sh -c 'pkill -x gnome-keyring-daemon 2>/dev/null || true'
 $start = New-Object Diagnostics.ProcessStartInfo
 $start.FileName = (Get-Command docker.exe).Source
-if ($Container -notmatch '^[a-zA-Z0-9_.-]+$') { throw 'Invalid container name.' }
-$start.Arguments = "--context desktop-linux exec -i $Container gnome-keyring-daemon --unlock --components=secrets"
+$start.Arguments = "--context desktop-linux exec -i -e GNOME_KEYRING_CONTROL=/run/desktop/keyring $Container gnome-keyring-daemon --unlock --replace --components=secrets"
 $start.UseShellExecute = $false
 $start.RedirectStandardInput = $true
 $start.RedirectStandardOutput = $true

@@ -1,4 +1,5 @@
 @echo off
+powershell.exe -NoProfile -File "%~dp0Direct-Guard.ps1" || exit /b 1
 setlocal
 wsl.exe -d Ubuntu --cd "%~dp0." -- bash ./Start-Ubuntu-Wayland.sh || goto failed
 

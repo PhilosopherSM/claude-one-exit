@@ -1,51 +1,127 @@
+<div align="center">
+
 # Claude One Exit
 
-**English** · [简体中文](README.zh-CN.md)
+Run Claude Desktop, Claude Code, and Firefox in an isolated WSLg + Docker workbench where every packet leaves through one verified Tailscale exit node — with Direct and Upstream Proxy modes sharing one persistent profile.
 
-Run Claude Desktop, Claude Code and Firefox in Docker on Windows. Each app opens in its own WSLg window. Share a project folder in place, edit it from Windows, and run commands against those same files in Linux.
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ed?style=flat-square)](#)
+[![Tailscale](https://img.shields.io/badge/Network-Single%20Exit%20Node-34d399?style=flat-square)](#)
+[![WSLg](https://img.shields.io/badge/Display-Native%20Wayland-a78bfa?style=flat-square)](#)
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red?style=flat-square)](LICENSE)
 
-The apps share a Tailscale gateway. Choose one exit node to keep a consistent public IP as you move between networks where [Claude is supported](https://www.anthropic.com/legal/supported-regions).
+English | [简体中文](README.zh-CN.md)
 
-## Choose your connection
+<br/>
 
-| Your network | Start here |
-| --- | --- |
-| Tailscale can connect directly | [Direct edition](direct/README.md). Follow the steps below. |
-| Tailscale needs an upstream proxy | [Proxy edition](upstream-proxy/README.md). Configure Mihomo first. This edition is experimental. |
+![Claude One Exit Architecture](assets/architecture.svg)
 
-“Direct” describes how Tailscale reaches the network. Tailscale may still use a relay to reach your exit node.
+<br/>
 
-## First run
+<img src="assets/screenshot.png" alt="One Exit Status & Mode Control Panel" width="460" />
 
-1. Install Docker Desktop with Linux containers and WSL 2 Ubuntu 24.04 named `Ubuntu`. Enable WSL integration for Ubuntu in Docker Desktop. Have an approved Tailscale exit node ready.
-2. Clone or extract this repository into a permanent Windows folder. The shortcuts use that location.
-3. Optional: copy [workbench.example.toml](workbench.example.toml) to `workbench.local.toml` to customize apps, folders, time zone and language. Defaults include Claude Desktop, Firefox, Thunar, New York time and `C.UTF-8`.
-4. Double-click [Setup.cmd](Setup.cmd). Sign in to Tailscale when prompted. Enter the exit node’s **Tailscale IPv4** from the list. Setup prints the Windows folder mapped to `/export`.
-5. Open **Terminal (Docker)** from Start. Run `curl -4 -fsS https://api.ipify.org` and compare the result with the public IPv4 observed at the exit node. This is different from its Tailscale address.
-6. Open **Claude (Docker)**, select **Code** and choose your project directory. Use **Firefox (Docker)** for browser sign-in through the same gateway.
+</div>
 
-## Work on existing files
+---
 
-For a Windows project at `D:\Research`, add this section to your local TOML and run Setup again. An explicit share list replaces the default Windows share. Include that share too if you still need it.
+## Features
 
-```toml
-[[shares]]
-windows = 'D:\Research'
-container = "/projects/research"
-read_only = false
+- **Fail-closed single-exit routing** — Default `OUTPUT DROP` firewall, cgroup-scoped gateway exception, IPv6 disabled, and RFC1918/LAN egress blocked. Supports **Direct** and **Upstream Proxy (Mihomo)** modes with `MATCH,REJECT`, `dns.enable: false`, host-resolved IPv4 endpoints, and 3-node automatic failover (`max-failed-times: 2`).
+- **Shared persistent workspace & audio** — Direct and Upstream Proxy mount the same persistent volumes (Claude sessions, browser profile, workspace) guarded by a `flock` mutex, with WSLg PulseAudio speaker + microphone passthrough (`/mnt/wslg/PulseServer`) and your host folder mapped at `/export`.
+- **Kernel-enforced GUI privilege boundary** — GUI apps (Claude, Firefox) run under `setpriv --no-new-privs`, blocking setuid escalation at the kernel level while keeping password-gated `sudo` available in container terminals.
+
+---
+
+## Setup Guide
+
+### Prerequisites
+- Windows 11 with **WSL2 Ubuntu (WSLg)** and **Docker Desktop** (enable Ubuntu under *Settings → Resources → WSL integration*).
+- A **Tailscale account** and one remote device (VPS, Apple TV, or home server) acting as your Exit Node.
+
+### Step 1: Prepare Your Tailscale Exit Node
+1. On your exit machine, advertise it as an exit node:
+   ```bash
+   tailscale up --advertise-exit-node
+   ```
+2. Open the **Tailscale Admin Console** → approve *Use as exit node* for that machine → copy its Tailscale IPv4 address (e.g. `100.x.y.z`).
+
+### Step 2: Guided Configuration & Direct Mode (Base Workbench)
+1. **Run the interactive setup wizard** to set your container timezone, locale, and optional exit node IP (match your timezone to your Tailscale exit node region; defaults to `America/New_York` + `en_US.UTF-8` if skipped):
+   ```bash
+   python3 scripts/configure.py
+   ```
+   *(Or run `python3 scripts/configure.py --defaults` to accept the safe `America/New_York` default immediately.)*
+2. Double-click `Setup.cmd` (or run `bash setup.sh` in Ubuntu).
+3. Follow the prompt to sign in to Tailscale inside the gateway container and paste your Exit Node IPv4 (`100.x.y.z`).
+4. `setup.sh` builds the app image, initializes the persistent volumes, and saves your local settings to `direct/exit-node.local` and `direct/export-dir.local`.
+
+### Step 3: Set Up Upstream Proxy Mode with Mihomo *(Optional, for restricted networks)*
+Use this when Tailscale cannot connect directly. Mihomo only transports Tailscale's encrypted tunnel (zero plaintext visibility).
+
+1. **Generate Mihomo config on Windows** from your local Clash/Mihomo YAML subscription:
+   ```powershell
+   pip install pyyaml
+   python upstream-proxy\generate-upstream.py --profile C:\path\to\your-subscription.yaml
+   ```
+   *(Or manually copy `upstream-proxy/.env.example` → `.env` and `upstream-proxy/upstream.example.yaml` → `upstream.local.yaml` with a single IPv4 node.)*
+2. **Share your persistent volumes** by copying [`upstream-proxy/desktop.example.yaml`](upstream-proxy/desktop.example.yaml) to `upstream-proxy/desktop.local.yaml` (edit `TZ` or `/export` path if needed).
+3. **Authorize Tailscale via the proxy gateway once** (in Ubuntu):
+   ```bash
+   cd upstream-proxy
+   docker compose up -d --wait tailscale
+   docker compose exec tailscale tailscale up --accept-dns=false
+   docker compose exec tailscale tailscale set --exit-node=<EXIT_NODE_100_IP>
+   printf '%s\n' '<EXIT_NODE_100_IP>' > exit-node.local
+   ```
+4. **Verify your exit IP** before launching apps:
+   ```bash
+   docker compose --profile verify up -d --wait probe
+   docker compose exec probe curl -4 -fsS https://api.ipify.org
+   ```
+
+### Step 4: Windows Start Menu, Taskbar Icons & Optional WSLg Dashboard
+1. **Install Windows Start Menu shortcuts** (automatically renders `.ico` files from project SVGs and creates **WSLg Dashboard**, **One Exit**, **Claude (Docker)**, **Firefox (Docker)**, and **Terminal (Docker)**):
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File gnome-wslg\Install-Docker-StartMenu.ps1
+   ```
+2. **Register Windows 11 taskbar icons** (replaces the default Linux penguin icon on the taskbar with custom `One Exit` and `WSLg Dashboard` icons):
+   ```bash
+   sudo bash scripts/register-wslg-icons.sh
+   ```
+3. **Install [WSLg Dashboard](https://github.com/PhilosopherSM/wslg-dashboard) inside the desktop container *(Optional)***:
+   Install `python3 python3-gi gir1.2-gtk-3.0 adwaita-icon-theme` + `wslg-dashboard` inside the container (or on Ubuntu host via `sudo apt install ./wslg-dashboard.deb`). The dashboard automatically detects its environment and displays a green **`DOCKER · Workspace`** badge inside containers or a blue **`HOST · Ubuntu`** badge on the host.
+
+---
+
+## Two Network Modes
+
+| Mode | Path | When to use |
+| :--- | :--- | :--- |
+| **Direct** | `App Container → Tailscale → Exit Node → Internet` | Lowest latency on networks that can reach Tailscale directly. |
+| **Upstream Proxy** | `App Container → Tailscale (tun) → [via Mihomo proxy] → Exit Node → Internet` | Networks where Tailscale cannot connect directly. Mihomo only transports Tailscale's encrypted tunnel (zero plaintext visibility). Run `python upstream-proxy/generate-upstream.py --profile <path.yaml>` on the host to resolve a single IPv4 TCP endpoint locally. |
+
+---
+
+<details>
+<summary><strong>More Details: Customization, WSLg Polish & Verification</strong></summary>
+
+### Local Customization (`workbench.local.toml`)
+Copy [`workbench.example.toml`](workbench.example.toml) to `workbench.local.toml` to customize extra APT/npm packages, timezone, locale, or shared host mounts. Run `python3 profile.py --list` to inspect active settings.
+
+### WSLg Display & Input Enhancements ([`docs/display.md`](docs/display.md))
+- **HiDPI pointer hotspot fix** (`patches/weston-hotspot.patch`) — Eliminates 200% scaling click offset in Weston.
+- **Taskbar icon matching** (`patches/weston-taskbar-app-id.patch`) — Preserves full Wayland `app_id` for native Windows taskbar icons.
+- **TSF direct-commit text bridge (`WSLDVCPlugin`)** — Forwards no-preedit Windows TSF text commits (`GetTextAndPropertyUpdates`), enabling both Windows IME Chinese punctuation and voice-to-text dictation tools (**Openless**, **Hex**, Windows Voice Typing) directly inside WSLg windows.
+- **Screenshot clipboard bridge** (`gnome-wslg/Bridge-Claude-Screenshot.ps1`) — Pastes Windows screenshots directly into Claude Desktop.
+
+### Documentation & Automated Tests
+- Setup & upgrade notes: [`docs/setup.md`](docs/setup.md)
+- Display, IME & Weston patches: [`docs/display.md`](docs/display.md)
+- Security & engineering standards: [`docs/standards.md`](docs/standards.md)
+- Upstream Proxy mode guide: [`upstream-proxy/README.md`](upstream-proxy/README.md)
+
+```bash
+# Run automated unit, config, and script checks
+python3 -m unittest discover -s tests -v
 ```
 
-Open `/projects/research` in Code. Edits and deletions affect the Windows original immediately. Set `read_only = true` for reference data. Docker volumes keep the Linux home, Claude profile, Code transcripts and `/workspace` across container recreation. Back them up before deleting volumes.
-
-## Everyday use
-
-- **Open Claude.** The Start shortcut uses a hidden launcher. It focuses a visible window immediately. A fresh launch checks Docker, the configured exit, shared network namespace and connectivity. A failed check blocks launch.
-- **Close Claude.** On a fresh launch the setup defaults the tray preference to off if unset. Closing the main window can end active jobs. Set `preferences.menuBarEnabled` to `true` in Claude’s desktop configuration to keep the tray. One window can host several Code sessions.
-- **Recover a missing window.** If the same pre-existing desktop process still has no window after 15 seconds, the shortcut attempts one restart. Active jobs can be interrupted. [Manual restart](direct/desktop/Restart-Claude.cmd) asks for confirmation.
-- **Upgrade.** Save work, quit the apps, update the checkout and rerun Setup. The launcher unlocks GNOME Keyring using the current Windows account via DPAPI. Claude may request a new sign-in.
-
-## Scope and verification
-
-The firewall restricts ordinary application traffic to the tunnel. The gateway itself needs network access. Windows apps and cloud-hosted tools use their own connections. A successful startup check only describes that moment.
-
-[Display and input](docs/display.md) covers screenshot paste, optional Windows IME integration, taskbar icons, cursor scaling and experimental window activation fixes. Custom WSLg components require separate installation. [Setup guide](docs/setup.md) · [Storage and network details](docs/standards.md)
+</details>

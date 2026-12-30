@@ -1,0 +1,626 @@
+#!/usr/bin/env python3
+"""One Exit - Compact network status & mode control panel for Claude One Exit.
+
+Pure status/control panel (no app launcher grid). Keeps --launch and --attach-terminal
+CLI entrypoints for Start Menu shortcuts.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import threading
+
+if os.path.exists("/mnt/wslg/runtime-dir/wayland-0"):
+    _xdg = os.environ.get("XDG_RUNTIME_DIR", "")
+    if not (_xdg and os.path.exists(os.path.join(_xdg, "wayland-0"))):
+        os.environ["WAYLAND_DISPLAY"] = "/mnt/wslg/runtime-dir/wayland-0"
+    os.environ.setdefault("GDK_BACKEND", "wayland")
+os.environ.setdefault("GTK_THEME", "Adwaita")
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, GLib, Gtk
+
+SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
+WORKBENCH_ROOT = SCRIPT_DIR.parent
+OUTPUTS_ROOT = WORKBENCH_ROOT.parent / "outputs"
+CONFIG_DIR = pathlib.Path.home() / ".config" / "one-exit"
+MODE_FILE = CONFIG_DIR / "mode"
+THEME_FILE = CONFIG_DIR / "theme"
+SCALE_FILE = CONFIG_DIR / "scale"
+
+
+def _read_proxy_env() -> dict[str, str]:
+    vals: dict[str, str] = {}
+    env_file = WORKBENCH_ROOT / "upstream-proxy" / ".env"
+    if env_file.is_file():
+        for line in env_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+            line = line.strip()
+            if "=" in line and not line.startswith("#"):
+                k, v = line.split("=", 1)
+                vals[k.strip()] = v.strip().strip('"').strip("'")
+    return vals
+
+
+_PROXY_ENV = _read_proxy_env()
+PROXY_PROJECT = os.environ.get("ONE_EXIT_PROXY_PROJECT", "").strip() or _PROXY_ENV.get("ONE_EXIT_PROXY_PROJECT", "one-exit-proxy")
+PROXY_CONTAINER = f"{PROXY_PROJECT}-desktop-1"
+PROXY_MIHOMO = f"{PROXY_PROJECT}-mihomo-1"
+PROXY_TAILSCALE = f"{PROXY_PROJECT}-tailscale-1"
+DIRECT_CONTAINER = "hk-browser-session-browser-1"
+DIRECT_TAILSCALE = "hk-tailscale-tailscale-1"
+
+
+def _build_css(dark: bool, scale: float = 1.0) -> bytes:
+    bg = "#0b0d12" if dark else "#f2f4f8"
+    fg = "#f1f5f9" if dark else "#0f172a"
+    card = "#161b26" if dark else "#ffffff"
+    card_hover = "#1f2738" if dark else "#eff6ff"
+    card_active = "#273147" if dark else "#dbeafe"
+    border = "#283044" if dark else "#d5dce8"
+    sub = "#94a3b8" if dark else "#475569"
+    hdr = "#11151d" if dark else "#ffffff"
+    icon_hover = "#1e2433" if dark else "#e2e8f0"
+    stop_hover = "#2b161b" if dark else "#fef2f2"
+    start_hover = "#0d281f" if dark else "#ecfdf5"
+    base_px = round(14 * scale)
+    key_px = round(13 * scale)
+    val_px = round(13.5 * scale)
+    toast_px = round(12 * scale)
+    pad_v = round(9 * scale)
+    pad_h = round(13 * scale)
+    return f"""
+window, button, label, headerbar {{ text-shadow: none; -gtk-icon-shadow: none; }}
+decoration {{ border-radius: 12px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22), 0 0 0 1px {border}; }}
+window, window.csd, dialog, messagedialog {{ background-color: {bg}; color: {fg}; font-size: {base_px}px; border-radius: 0 0 12px 12px; }}
+dialog label, messagedialog label {{ color: {fg}; }}
+dialog button, messagedialog button {{ background-image: none; background-color: {card}; color: {fg}; border: 1px solid {border}; border-radius: 8px; box-shadow: none; }}
+dialog button:hover, messagedialog button:hover {{ background-color: {card_hover}; border-color: #3b82f6; }}
+headerbar {{ background-image: none; background-color: {hdr}; color: {fg}; border-bottom: 1px solid {border}; border-radius: 12px 12px 0 0; box-shadow: none; padding: 6px 12px; }}
+.status-card {{ background-color: {card}; border: 1px solid {border}; border-radius: 12px; padding: {round(14 * scale)}px; }}
+.row-key {{ color: {sub}; font-size: {key_px}px; font-weight: 600; }}
+.row-val {{ color: {fg}; font-size: {val_px}px; font-weight: 700; }}
+.ok-val {{ color: #10b981; font-size: {val_px}px; font-weight: 700; }}
+.warn-val {{ color: #ef4444; font-size: {val_px}px; font-weight: 700; }}
+.mode-btn {{ background-image: none; background-color: {card}; color: {fg}; border: 1px solid {border}; border-radius: 10px; padding: {pad_v}px {pad_h}px; font-size: {key_px}px; font-weight: 600; box-shadow: none; }}
+.mode-btn:hover {{ background-color: {card_hover}; border-color: #3b82f6; }}
+.mode-btn:active {{ background-color: {card_active}; }}
+.mode-proxy-active {{ background-image: none; background-color: #10b981; color: #ffffff; border: 1px solid #059669; border-radius: 10px; padding: {pad_v}px {pad_h}px; font-size: {key_px}px; font-weight: 700; box-shadow: none; }}
+.mode-proxy-active:hover {{ background-color: #059669; }}
+.mode-proxy-active:active {{ background-color: #047857; }}
+.mode-direct-active {{ background-image: none; background-color: #2563eb; color: #ffffff; border: 1px solid #1d4ed8; border-radius: 10px; padding: {pad_v}px {pad_h}px; font-size: {key_px}px; font-weight: 700; box-shadow: none; }}
+.mode-direct-active:hover {{ background-color: #1d4ed8; }}
+.mode-direct-active:active {{ background-color: #1e40af; }}
+.start-btn {{ background-image: none; background-color: {card}; color: #10b981; border: 1px solid #10b981; border-radius: 10px; padding: {pad_v}px {pad_h}px; font-size: {key_px}px; font-weight: 700; box-shadow: none; }}
+.start-btn:hover {{ background-color: {start_hover}; border-color: #059669; }}
+.start-btn:active {{ background-color: #10b981; color: #ffffff; }}
+.start-btn:disabled {{ opacity: 0.38; }}
+.stop-btn {{ background-image: none; background-color: {card}; color: #ef4444; border: 1px solid #ef4444; border-radius: 10px; padding: {pad_v}px {pad_h}px; font-size: {key_px}px; font-weight: 600; box-shadow: none; }}
+.stop-btn:hover {{ background-color: {stop_hover}; border-color: #dc2626; }}
+.stop-btn:active {{ background-color: #ef4444; color: #ffffff; }}
+.stop-btn:disabled {{ opacity: 0.38; }}
+.icon-btn {{ background-image: none; background-color: transparent; color: {sub}; border: 1px solid transparent; border-radius: 8px; padding: 5px 8px; box-shadow: none; }}
+.icon-btn:hover {{ background-color: {icon_hover}; color: {fg}; }}
+.icon-btn:active {{ background-color: {card_active}; }}
+.toast-label {{ font-size: {toast_px}px; color: {sub}; }}
+""".encode("utf-8")
+
+
+def get_preferred_mode() -> str:
+    if MODE_FILE.is_file():
+        m = MODE_FILE.read_text(encoding="utf-8").strip().lower()
+        if m in ("proxy", "direct"):
+            return m
+    return "proxy"
+
+
+def set_preferred_mode(mode: str) -> None:
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    MODE_FILE.write_text(mode + "\n", encoding="utf-8")
+
+
+def get_running_mode() -> str | None:
+    try:
+        out = subprocess.check_output(
+            ["docker", "ps", "--format", "{{.Names}}"], stderr=subprocess.DEVNULL, text=True, timeout=3
+        )
+        names = set(out.splitlines())
+        if PROXY_CONTAINER in names and DIRECT_CONTAINER not in names:
+            return "proxy"
+        if DIRECT_CONTAINER in names and PROXY_CONTAINER not in names:
+            return "direct"
+    except Exception:
+        pass
+    return None
+
+
+def container_for(mode: str) -> str:
+    return PROXY_CONTAINER if mode == "proxy" else DIRECT_CONTAINER
+
+
+def check_network_health(mode: str) -> dict[str, str | bool]:
+    """Query Mihomo, Tailscale, Exit Node, and active upstream endpoint without blocking UI."""
+    env = _read_proxy_env()
+    upstream = f"{env.get('UPSTREAM_IP', '—')}:{env.get('UPSTREAM_PORT', '—')}" if mode == "proxy" else "Direct (no upstream)"
+    mihomo_ok = True
+    mihomo_text = "N/A (Direct)"
+    if mode == "proxy":
+        try:
+            st = subprocess.check_output(
+                ["docker", "inspect", "-f", "{{.State.Health.Status}}", PROXY_MIHOMO],
+                stderr=subprocess.DEVNULL, text=True, timeout=2,
+            ).strip()
+            mihomo_ok = st == "healthy"
+            mihomo_text = "Healthy ✓" if mihomo_ok else f"Offline ({st or 'stopped'}) ⚠"
+        except Exception:
+            mihomo_ok = False
+            mihomo_text = "Not Running ⚠"
+
+    ts_container = PROXY_TAILSCALE if mode == "proxy" else DIRECT_TAILSCALE
+    ts_ok = False
+    exit_text = "Offline ⚠"
+    try:
+        raw = subprocess.check_output(
+            ["docker", "exec", ts_container, "tailscale", "status", "--json"],
+            stderr=subprocess.DEVNULL, text=True, timeout=4,
+        )
+        data = json.loads(raw)
+        exit_st = data.get("ExitNodeStatus") or {}
+        if data.get("BackendState") == "Running" and exit_st.get("Online"):
+            ips = exit_st.get("TailscaleIPs") or []
+            ip_str = ips[0].split("/")[0] if ips else "Online"
+            ts_ok = True
+            exit_text = f"Online ({ip_str}) ✓"
+        else:
+            exit_text = f"Not Ready ({data.get('BackendState', 'Unknown')}) ⚠"
+    except Exception:
+        exit_text = "Gateway Offline ⚠"
+
+    return {
+        "mihomo_ok": mihomo_ok,
+        "mihomo_text": mihomo_text,
+        "ts_ok": ts_ok,
+        "exit_text": exit_text,
+        "upstream": upstream,
+    }
+
+
+def _ensure_matching_netns(mode: str) -> None:
+    """If tailscale gateway was restarted, restart desktop so it re-joins the live netns."""
+    gw = PROXY_TAILSCALE if mode == "proxy" else DIRECT_TAILSCALE
+    desk = container_for(mode)
+    try:
+        gw_ns = subprocess.check_output(["docker", "exec", gw, "readlink", "/proc/self/ns/net"], stderr=subprocess.DEVNULL, text=True, timeout=2).strip()
+        dk_ns = subprocess.check_output(["docker", "exec", desk, "readlink", "/proc/self/ns/net"], stderr=subprocess.DEVNULL, text=True, timeout=2).strip()
+        if gw_ns and dk_ns and gw_ns != dk_ns:
+            subprocess.run(["docker", "restart", desk], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    except Exception:
+        pass
+
+
+def attach_terminal_in_place() -> None:
+    running = get_running_mode()
+    mode = running or get_preferred_mode()
+    container = container_for(mode)
+    if running == mode:
+        _ensure_matching_netns(mode)
+        pw_check = subprocess.run(
+            ["docker", "exec", "-u", "0:0", container, "sh", "-ec", 'test "$(passwd -S node | cut -d" " -f2)" = P'],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+        )
+        if pw_check.returncode != 0:
+            print("Set your private container sudo password for user 'node' (input is hidden).", flush=True)
+            subprocess.run(["docker", "exec", "-u", "0:0", "-it", container, "passwd", "node"], check=True)
+        os.execvp("docker", [
+            "docker", "exec", "-it", "-u", "node",
+            "-e", "HOME=/home/node", "-e", "USER=node", "-e", "LOGNAME=node",
+            "-e", "TERM=xterm-256color", "-e", "COLORTERM=truecolor",
+            "-w", "/workspace", container, "/bin/bash",
+        ])
+    script = SCRIPT_DIR / ("Open-Upstream-Docker-App.sh" if mode == "proxy" else "Open-Docker-App.sh")
+    os.execvp("bash", ["bash", str(script), "terminal", "--wslg"])
+
+
+def launch_cli_app(target: str) -> None:
+    mode = get_running_mode() or get_preferred_mode()
+    script = SCRIPT_DIR / ("Open-Upstream-Docker-App.sh" if mode == "proxy" else "Open-Docker-App.sh")
+    subprocess.Popen(["bash", str(script), target, "--wslg"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+class OneExitStatusWindow(Gtk.Window):
+    """Compact status & mode control panel (no app launcher)."""
+
+    def __init__(self, demo: bool = False) -> None:
+        super().__init__(title="One Exit")
+        self.demo = demo
+        self.ui_scale = 1.0
+        if SCALE_FILE.is_file():
+            try:
+                self.ui_scale = max(0.85, min(1.8, float(SCALE_FILE.read_text(encoding="utf-8").strip())))
+            except ValueError:
+                self.ui_scale = 1.0
+        self.set_default_size(round(500 * self.ui_scale), round(340 * self.ui_scale))
+        self.set_resizable(True)
+        self.set_position(Gtk.WindowPosition.CENTER)
+
+        self.dark = THEME_FILE.is_file() and THEME_FILE.read_text(encoding="utf-8").strip() == "dark"
+        self.css_provider = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), self.css_provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+        hb = Gtk.HeaderBar()
+        hb.set_show_close_button(True)
+        hb.set_title("One Exit")
+        hb.set_subtitle("Network Status & Mode Control")
+
+        btn_zoom_out = Gtk.Button.new_from_icon_name("zoom-out-symbolic", Gtk.IconSize.BUTTON)
+        btn_zoom_out.get_style_context().add_class("icon-btn")
+        btn_zoom_out.set_tooltip_text("Zoom Out (Ctrl -)")
+        btn_zoom_out.connect("clicked", lambda _: self.adjust_scale(-0.15))
+        hb.pack_start(btn_zoom_out)
+
+        btn_zoom_in = Gtk.Button.new_from_icon_name("zoom-in-symbolic", Gtk.IconSize.BUTTON)
+        btn_zoom_in.get_style_context().add_class("icon-btn")
+        btn_zoom_in.set_tooltip_text("Zoom In (Ctrl +)")
+        btn_zoom_in.connect("clicked", lambda _: self.adjust_scale(0.15))
+        hb.pack_start(btn_zoom_in)
+
+        btn_refresh = Gtk.Button.new_from_icon_name("view-refresh-symbolic", Gtk.IconSize.BUTTON)
+        btn_refresh.get_style_context().add_class("icon-btn")
+        btn_refresh.set_tooltip_text("Refresh gateway status")
+        btn_refresh.connect("clicked", lambda _: self.refresh_status())
+        hb.pack_end(btn_refresh)
+
+        self.theme_btn = Gtk.Button.new_from_icon_name(
+            "display-brightness-symbolic" if self.dark else "weather-clear-night-symbolic",
+            Gtk.IconSize.BUTTON,
+        )
+        self.theme_btn.get_style_context().add_class("icon-btn")
+        self.theme_btn.connect("clicked", self.on_toggle_theme)
+        hb.pack_end(self.theme_btn)
+        self.set_titlebar(hb)
+
+        self._apply_theme()
+        self.connect("key-press-event", self.on_key_press)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        root.set_border_width(16)
+        self.add(root)
+
+        # Status Card
+        card = Gtk.Grid(column_spacing=16, row_spacing=10)
+        card.get_style_context().add_class("status-card")
+        root.pack_start(card, True, True, 0)
+
+        rows = [
+            ("Container:", "val_container"),
+            ("Mihomo Proxy:", "val_mihomo"),
+            ("Tailscale Exit:", "val_tailscale"),
+            ("Upstream:", "val_upstream"),
+        ]
+        for idx, (label_text, attr) in enumerate(rows):
+            k = Gtk.Label(label=label_text, xalign=0)
+            k.get_style_context().add_class("row-key")
+            v = Gtk.Label(label="Checking...", xalign=0)
+            v.get_style_context().add_class("row-val")
+            v.set_hexpand(True)
+            setattr(self, attr, v)
+            card.attach(k, 0, idx, 1, 1)
+            card.attach(v, 1, idx, 1, 1)
+
+        # Mode & Lifecycle Controls
+        controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.btn_proxy = Gtk.Button(label="Proxy Mode")
+        self.btn_proxy.connect("clicked", lambda _: self.on_set_mode("proxy"))
+        controls.pack_start(self.btn_proxy, True, True, 0)
+
+        self.btn_direct = Gtk.Button(label="Direct Mode")
+        self.btn_direct.connect("clicked", lambda _: self.on_set_mode("direct"))
+        controls.pack_start(self.btn_direct, True, True, 0)
+
+        self.btn_start = Gtk.Button(label="Start")
+        self.btn_start.set_tooltip_text("Start gateway & workspace containers for the selected mode")
+        self.btn_start.get_style_context().add_class("start-btn")
+        self.btn_start.connect("clicked", self.on_start_container)
+        controls.pack_start(self.btn_start, False, False, 0)
+
+        self.btn_stop = Gtk.Button(label="Stop")
+        self.btn_stop.set_tooltip_text("Stop the running desktop container")
+        self.btn_stop.get_style_context().add_class("stop-btn")
+        self.btn_stop.connect("clicked", self.on_stop_container)
+        controls.pack_start(self.btn_stop, False, False, 0)
+        root.pack_start(controls, False, False, 0)
+
+        self.toast = Gtk.Label(label="Start workspace here, then launch apps via WSLg Dashboard or Start Menu.", xalign=0)
+        self.toast.set_ellipsize(3)
+        self.toast.get_style_context().add_class("toast-label")
+        root.pack_start(self.toast, False, False, 0)
+
+        self.active_mode: str | None = None
+        self._busy = False
+        self.refresh_status()
+        GLib.timeout_add_seconds(6, self._periodic_refresh)
+
+    def _apply_theme(self) -> None:
+        settings = Gtk.Settings.get_default()
+        if settings is not None:
+            settings.set_property("gtk-application-prefer-dark-theme", self.dark)
+        self.css_provider.load_from_data(_build_css(self.dark, self.ui_scale))
+
+    def adjust_scale(self, delta: float) -> None:
+        self.ui_scale = round(max(0.85, min(1.8, self.ui_scale + delta)), 2)
+        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        SCALE_FILE.write_text(f"{self.ui_scale}\n", encoding="utf-8")
+        self._apply_theme()
+        self.toast.set_text(f"UI scale: {round(self.ui_scale * 100)}%")
+
+    def reset_scale(self) -> None:
+        self.ui_scale = 1.0
+        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        SCALE_FILE.write_text("1.0\n", encoding="utf-8")
+        self._apply_theme()
+        self.toast.set_text("UI scale reset to 100%")
+
+    def on_key_press(self, _widget: Gtk.Widget, event: Gdk.EventKey) -> bool:
+        if event.state & Gdk.ModifierType.CONTROL_MASK:
+            if event.keyval in (Gdk.KEY_plus, Gdk.KEY_equal, Gdk.KEY_KP_Add):
+                self.adjust_scale(0.15)
+                return True
+            if event.keyval in (Gdk.KEY_minus, Gdk.KEY_KP_Subtract):
+                self.adjust_scale(-0.15)
+                return True
+            if event.keyval in (Gdk.KEY_0, Gdk.KEY_KP_0):
+                self.reset_scale()
+                return True
+        return False
+
+    def on_toggle_theme(self, _btn: Gtk.Button) -> None:
+        self.dark = not self.dark
+        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        THEME_FILE.write_text("dark\n" if self.dark else "light\n", encoding="utf-8")
+        icon = "display-brightness-symbolic" if self.dark else "weather-clear-night-symbolic"
+        self.theme_btn.set_image(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.BUTTON))
+        self._apply_theme()
+
+    def _periodic_refresh(self) -> bool:
+        self.refresh_status()
+        return True
+
+    def refresh_status(self) -> None:
+        if self.demo:
+            self._apply_status(
+                "proxy",
+                "proxy",
+                {
+                    "mihomo_ok": True,
+                    "mihomo_text": "Healthy ✓",
+                    "ts_ok": True,
+                    "exit_text": "Online (100.64.0.10) ✓",
+                    "upstream": "203.0.113.10:8443",
+                },
+            )
+            return
+
+        def worker() -> None:
+            running = get_running_mode()
+            pref = get_preferred_mode()
+            health = check_network_health(running or pref)
+            GLib.idle_add(self._apply_status, running, pref, health)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _set_val(self, lbl: Gtk.Label, text: str, ok: bool | None = None) -> None:
+        sc = lbl.get_style_context()
+        for c in ("row-val", "ok-val", "warn-val"):
+            sc.remove_class(c)
+        sc.add_class("ok-val" if ok is True else ("warn-val" if ok is False else "row-val"))
+        lbl.set_text(text)
+
+    def _apply_status(self, running: str | None, pref: str, health: dict[str, str | bool]) -> bool:
+        self.active_mode = running
+        if running:
+            self._set_val(self.val_container, f"Running ({running.title()})", True)
+        else:
+            self._set_val(self.val_container, f"Stopped ({pref.title()} selected)", None)
+
+        self._set_val(self.val_mihomo, str(health["mihomo_text"]), bool(health["mihomo_ok"]) if (running or pref) == "proxy" else None)
+        self._set_val(self.val_tailscale, str(health["exit_text"]), bool(health["ts_ok"]))
+        self._set_val(self.val_upstream, str(health["upstream"]), None)
+
+        for b in (self.btn_proxy, self.btn_direct):
+            sc = b.get_style_context()
+            for cls in ("mode-btn", "mode-proxy-active", "mode-direct-active"):
+                sc.remove_class(cls)
+        if pref == "proxy":
+            self.btn_proxy.get_style_context().add_class("mode-proxy-active")
+            self.btn_direct.get_style_context().add_class("mode-btn")
+        else:
+            self.btn_proxy.get_style_context().add_class("mode-btn")
+            self.btn_direct.get_style_context().add_class("mode-direct-active")
+
+        self.btn_start.set_sensitive((running is None) and (not self._busy))
+        self.btn_stop.set_sensitive((running is not None) and (not self._busy))
+        return False
+
+    def on_start_container(self, _btn: Gtk.Button) -> None:
+        if self.active_mode or self._busy:
+            return
+        mode = get_preferred_mode()
+        script = SCRIPT_DIR / ("Open-Upstream-Docker-App.sh" if mode == "proxy" else "Open-Docker-App.sh")
+        self._busy = True
+        self.btn_start.set_sensitive(False)
+        self.toast.set_text(f"Starting {mode.title()} gateway & workspace...")
+
+        def worker() -> None:
+            res = subprocess.run(["bash", str(script), "prepare", "--wslg"], capture_output=True, text=True, check=False)
+            def done() -> bool:
+                self._busy = False
+                self.refresh_status()
+                if res.returncode == 0:
+                    self.toast.set_text(f"{mode.title()} workspace is ready. Launch apps via WSLg Dashboard.")
+                else:
+                    err = (res.stderr or res.stdout or "startup failed").strip().splitlines()[-1]
+                    self.toast.set_text(f"Start failed: {err}")
+                return False
+            GLib.idle_add(done)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def on_set_mode(self, mode: str) -> None:
+        if self.active_mode and self.active_mode != mode:
+            dlg = Gtk.MessageDialog(
+                transient_for=self,
+                flags=0,
+                message_type=Gtk.MessageType.QUESTION,
+                buttons=Gtk.ButtonsType.NONE,
+                text=f"Switch to {mode.title()} Mode?",
+            )
+            dlg.format_secondary_text(
+                f"The {self.active_mode.title()} desktop container is currently running. "
+                "Switching modes requires stopping it (closing open apps inside it)."
+            )
+            dlg.add_button("Cancel", Gtk.ResponseType.CANCEL)
+            dlg.add_button("Stop & Switch", Gtk.ResponseType.OK)
+            resp = dlg.run()
+            dlg.destroy()
+            if resp != Gtk.ResponseType.OK:
+                return
+
+            container = container_for(self.active_mode)
+            self.toast.set_text(f"Stopping {container} and switching to {mode.title()}...")
+
+            def worker() -> None:
+                subprocess.run(["docker", "stop", container], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                set_preferred_mode(mode)
+                GLib.idle_add(lambda: (self.refresh_status(), self.toast.set_text(f"Switched to {mode.title()} Mode."), False)[2])
+
+            threading.Thread(target=worker, daemon=True).start()
+            return
+
+        set_preferred_mode(mode)
+        self.refresh_status()
+        self.toast.set_text(f"Mode set to {mode.title()}.")
+
+    def on_stop_container(self, _btn: Gtk.Button) -> None:
+        if not self.active_mode:
+            return
+        container = container_for(self.active_mode)
+        self.toast.set_text(f"Stopping {container}...")
+
+        def worker() -> None:
+            subprocess.run(["docker", "stop", container], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            GLib.idle_add(lambda: (self.refresh_status(), self.toast.set_text(f"Stopped {container}."), False)[2])
+
+        threading.Thread(target=worker, daemon=True).start()
+
+
+def bring_window_to_front(title_prefix: str) -> None:
+    """Bring an existing WSLg window matching title_prefix to foreground on Windows."""
+    ps = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+    if not os.path.exists(ps):
+        return
+    safe = title_prefix.replace("'", "''")
+    cmd = (
+        "Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;using System.Text;"
+        "public class OEFocus{public delegate bool EP(IntPtr h,IntPtr l);"
+        "[DllImport(\"user32.dll\")]public static extern bool EnumWindows(EP p,IntPtr l);"
+        "[DllImport(\"user32.dll\")]public static extern bool IsWindowVisible(IntPtr h);"
+        "[DllImport(\"user32.dll\",CharSet=CharSet.Unicode)]public static extern int GetWindowText(IntPtr h,StringBuilder s,int n);"
+        "[DllImport(\"user32.dll\")]public static extern bool SetForegroundWindow(IntPtr h);"
+        "[DllImport(\"user32.dll\")]public static extern bool ShowWindow(IntPtr h,int n);"
+        "[DllImport(\"user32.dll\")]public static extern bool IsIconic(IntPtr h);"
+        "[DllImport(\"user32.dll\")]public static extern void keybd_event(byte bVk,byte bScan,uint dwFlags,UIntPtr dwExtraInfo);"
+        "public static IntPtr Find(string p){IntPtr r=IntPtr.Zero;EnumWindows((h,l)=>{"
+        "if(!IsWindowVisible(h))return true;var sb=new StringBuilder(256);GetWindowText(h,sb,256);"
+        "if(sb.ToString().IndexOf(p,StringComparison.OrdinalIgnoreCase)>=0){r=h;return false;}return true;},IntPtr.Zero);return r;}}';"
+        f"$h=[OEFocus]::Find('{safe}');"
+        "if($h -ne [IntPtr]::Zero){"
+        "[OEFocus]::keybd_event(0x12,0,0,[UIntPtr]::Zero);[OEFocus]::keybd_event(0x12,0,2,[UIntPtr]::Zero);"
+        "if([OEFocus]::IsIconic($h)){[OEFocus]::ShowWindow($h,9)|Out-Null};"
+        "[OEFocus]::SetForegroundWindow($h)|Out-Null}"
+    )
+    subprocess.run([ps, "-NoProfile", "-WindowStyle", "Hidden", "-Command", cmd],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def _is_container_dashboard_running(container: str) -> bool:
+    res = subprocess.run(
+        ["docker", "exec", container, "sh", "-c",
+         'for p in /proc/[0-9]*; do [ "$(basename "$p")" = "$$" ] && continue; grep -q "/opt/wslg-dashboard/app/[m]ain.py" "$p/cmdline" 2>/dev/null && exit 0; done; exit 1'],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+    )
+    return res.returncode == 0
+
+
+def launch_container_dashboard() -> None:
+    running = get_running_mode()
+    mode = running or get_preferred_mode()
+    container = container_for(mode)
+    if running != mode:
+        script = SCRIPT_DIR / ("Open-Upstream-Docker-App.sh" if mode == "proxy" else "Open-Docker-App.sh")
+        subprocess.run(["bash", str(script), "prepare"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        _ensure_matching_netns(mode)
+    if _is_container_dashboard_running(container):
+        bring_window_to_front("WSLg Dashboard")
+        return
+    subprocess.run(
+        [
+            "docker", "exec", "-d",
+            "-e", "WAYLAND_DISPLAY=/display/wayland-0",
+            "-e", "GTK_IM_MODULE=",
+            container, "/usr/local/bin/wslg-dashboard",
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+
+
+def main() -> int:
+    if len(sys.argv) >= 2 and sys.argv[1] == "--dashboard":
+        launch_container_dashboard()
+        return 0
+    if len(sys.argv) >= 2 and sys.argv[1] == "--attach-terminal":
+        attach_terminal_in_place()
+        return 0
+    if len(sys.argv) >= 3 and sys.argv[1] == "--launch":
+        launch_cli_app(sys.argv[2].strip().lower())
+        return 0
+
+    demo = "--demo" in sys.argv[1:]
+    if not demo:
+        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        lock_file = open(CONFIG_DIR / "one-exit.lock", "w", encoding="utf-8")
+        try:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            bring_window_to_front("One Exit")
+            return 0
+
+    GLib.set_prgname("one-exit")
+    GLib.set_application_name("One Exit")
+    win = OneExitStatusWindow(demo=demo)
+    icon_svg = WORKBENCH_ROOT / "assets" / "one-exit.svg"
+    if icon_svg.is_file():
+        try:
+            win.set_icon_from_file(str(icon_svg))
+        except Exception:
+            pass
+    win.connect("destroy", Gtk.main_quit)
+    win.show_all()
+    Gtk.main()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -53,3 +53,12 @@ bash direct/desktop/Start-Browser.sh --build
 bash direct/desktop/Init-New-Volumes.sh
 bash gnome-wslg/Open-Docker-App.sh prepare --check --apply
 python3 profile.py --list
+
+if [[ "${1:-}" == "--with-dashboard" ]]; then
+    bash scripts/connect-wslg-dashboard.sh
+elif [[ -t 0 ]]; then
+    read -rp 'Install optional WSLg Dashboard launcher (native Wayland app hub)? [y/N] ' install_dash
+    if [[ "$install_dash" == [Yy] ]]; then
+        bash scripts/connect-wslg-dashboard.sh
+    fi
+fi

@@ -1,0 +1,129 @@
+"""Automated tests for Claude One Exit (config, upstream generator, scripts)."""
+
+from __future__ import annotations
+
+import importlib.util
+import pathlib
+import subprocess
+import tempfile
+import unittest
+
+import yaml
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+def _load_module(name: str, path: pathlib.Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class TestUpstreamGenerator(unittest.TestCase):
+    def test_generate_configs_from_synthetic_subscription(self) -> None:
+        gen = _load_module("generate_upstream", REPO_ROOT / "upstream-proxy" / "generate-upstream.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = pathlib.Path(tmp)
+            profile = tmp_dir / "sample-sub.yaml"
+            profile.write_text(
+                yaml.safe_dump(
+                    {
+                        "proxies": [
+                            {
+                                "name": "Private-Blocked",
+                                "type": "trojan",
+                                "server": "192.168.1.10",
+                                "port": 443,
+                                "password": "secret",
+                            },
+                            {
+                                "name": "Public-Node-1",
+                                "type": "trojan",
+                                "server": "node1.invalid",
+                                "port": 8443,
+                                "password": "demo-password-1",
+                            },
+                            {
+                                "name": "Public-Node-2",
+                                "type": "trojan",
+                                "server": "node2.invalid",
+                                "port": 9443,
+                                "password": "demo-password-2",
+                            },
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            fake_map = {"node1.invalid": "1.1.1.1", "node2.invalid": "8.8.8.8"}
+            fake_resolver = lambda host: fake_map.get(host, host)
+            pool = gen.generate_configs(profile, out_dir=tmp_dir, resolver=fake_resolver)
+            self.assertEqual(len(pool), 2)
+            self.assertEqual(pool[0]["server"], "1.1.1.1")
+            self.assertEqual(pool[1]["server"], "8.8.8.8")
+
+            env_text = (tmp_dir / ".env").read_text(encoding="utf-8")
+            self.assertIn("UPSTREAM_IP=1.1.1.1", env_text)
+            self.assertIn("UPSTREAM_PORT=8443", env_text)
+            self.assertIn("UPSTREAM_ENDPOINTS=1.1.1.1:8443,8.8.8.8:9443", env_text)
+
+            cfg = yaml.safe_load((tmp_dir / "upstream.local.yaml").read_text(encoding="utf-8"))
+            self.assertFalse(cfg["dns"]["enable"])
+            self.assertIn("MATCH,REJECT", cfg["rules"])
+            self.assertFalse(cfg["ipv6"])
+            grp = cfg["proxy-groups"][0]
+            self.assertEqual(grp["type"], "fallback")
+            self.assertEqual(grp["max-failed-times"], 2)
+
+            prov = yaml.safe_load((tmp_dir / "generated-provider.local.yaml").read_text(encoding="utf-8"))
+            self.assertEqual(len(prov["proxies"]), 2)
+            self.assertEqual(prov["proxies"][0]["name"], "UPLINK_1")
+            self.assertEqual(prov["proxies"][1]["name"], "UPLINK_2")
+            self.assertFalse(prov["proxies"][0]["udp"])
+
+
+class TestProfileAndScripts(unittest.TestCase):
+    def test_profile_py_list(self) -> None:
+        res = subprocess.run(
+            ["python3", str(REPO_ROOT / "profile.py"), "--list"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, msg=res.stderr)
+
+    def test_shell_scripts_syntax(self) -> None:
+        scripts = [
+            REPO_ROOT / "setup.sh",
+            REPO_ROOT / "direct/desktop/Start-Browser.sh",
+            REPO_ROOT / "gnome-wslg/Open-Docker-App.sh",
+            REPO_ROOT / "gnome-wslg/Open-Upstream-Docker-App.sh",
+            REPO_ROOT / "scripts/connect-wslg-dashboard.sh",
+        ]
+        for script in scripts:
+            res = subprocess.run(["bash", "-n", str(script)], capture_output=True, text=True, check=False)
+            self.assertEqual(res.returncode, 0, msg=f"{script}: {res.stderr}")
+
+    def test_connect_wslg_dashboard_profile_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ, XDG_CONFIG_HOME=tmp)
+            res = subprocess.run(
+                ["bash", str(REPO_ROOT / "scripts/connect-wslg-dashboard.sh"), "--profile-only"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
+            cfg_file = pathlib.Path(tmp) / "wslg-dashboard" / "config.json"
+            self.assertTrue(cfg_file.is_file())
+            text = cfg_file.read_text(encoding="utf-8")
+            self.assertIn("custom:one-exit-claude", text)
+
+
+import os
+
+if __name__ == "__main__":
+    unittest.main()

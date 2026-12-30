@@ -20,9 +20,17 @@ WSLg 1.0.71 根据窗口报告的应用 ID 查找 Ubuntu 的 `.desktop` 入口�
 3. 在 Windows 用户的 `.wslconfig` 中选择新镜像。保留默认阴影转发；如果曾关闭它，将 `.wslgconfig` 的 `[system-distro-env]` 下的 `WESTON_RDP_WINDOW_SHADOW_REMOTING` 改为 `true`。保存工作，退出应用并停止 Docker Desktop，执行 `wsl --shutdown` 后从开始菜单重新打开 Claude。
 4. 直接查看运行中 Claude 的任务栏按钮，并在目标显示器上最大化窗口。参考机实测为橙色 Claude 图标带 WSL 角标，最大化边界与副屏工作区一致。Firefox 和 Thunar 已验证图标资源与入口，F11 全屏和这两个应用的任务栏外观仍待验证。
 
-## Windows IME
+## Windows IME 与语音转文字直出（TSF Direct-Commit）
 
-这是参考主机的可选系统级集成。使用微软拼音的小鹤双拼时，有候选词的组词提交和直接按标点键走不同的文本编辑路径。Windows 插件补丁监听 TSF 报告的本次文本变更，在没有活动组词时，将完整的非 ASCII 标点串传给 Linux 客户端。独立 Claude 窗口使用 `--enable-wayland-ime --wayland-text-input-version=3`。[标点源码补丁](../patches/wslg-ime-direct-punctuation.patch)
+这是参考主机的可选系统级集成。早期方案仅在 `WSLDVCPlugin/TextBridge.cpp` 中过滤并转发无组词的非 ASCII 标点（见历史补丁 [wslg-ime-direct-punctuation.patch](../patches/wslg-ime-direct-punctuation.patch)）。
+
+**升级方案（通用 TSF Direct-Commit）**：在 `WSLDVCPlugin/TextBridge.cpp` 的 `OnEndEdit` 回调中，当当前上下文处于非预编辑态（`!hasComposition && !g_compActive && !g_compEntered && g_lastCompositionText.empty()`）且 RAIL 窗口获焦（`RailWindowFocused()`）时，通过 `pEditRecord->GetTextAndPropertyUpdates(TF_GTP_INCL_TEXT, ...)` 读取所有变更的 `ITfRange` 文本增量并直接调用 `SendUpdateText(delta)` 转发给 Linux 客户端。
+
+这一统一路径一次性解决了两类无预编辑（no-preedit）直出场景：
+1. **Windows 输入法直出中文标点**（微软拼音、小鹤双拼等直接敲击 `，`、`。`、`（`、`）`、`……`）。
+2. **Windows 语音转文字 / 听写工具直接上屏**（例如 **Openless**、**Hex**、Windows 语音输入等通过 TSF 直接注入文本的工具，无需再手动复制粘贴到 Claude 窗口）。
+
+独立 Claude 窗口配合 `--enable-wayland-ime --wayland-text-input-version=3` 启动。
 
 1. 准备社区 Windows 插件的完整 Git checkout，包含上游版本标签，切换到提交 `f22007562f3b509b3913ad69ddf32c2205756645`。在 checkout 根目录执行 `git apply --check <补丁路径>`，通过后执行 `git apply <补丁路径>`。[上游 Windows 源码](https://github.com/baiiiii/wslg/tree/f22007562f3b509b3913ad69ddf32c2205756645)
 2. 在 Visual Studio 2022 Developer PowerShell 中运行上游版本资源生成脚本 `./WSLDVCPlugin/UpdateRCVersion.ps1 -separator "."`。使用 v143、匹配的 x64 Spectre 运行库及 Windows SDK，通过 `msbuild WSLDVCPlugin/WSLDVCPlugin.vcxproj /p:Configuration=Release /p:Platform=x64` 构建。若链接器报告缺少 WinRT 激活函数，将 SDK 的 `windowsapp.lib` 加入链接依赖。
