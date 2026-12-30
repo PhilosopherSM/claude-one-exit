@@ -110,6 +110,9 @@ headerbar {{ background-image: none; background-color: {hdr}; color: {fg}; borde
 .icon-btn {{ background-image: none; background-color: transparent; color: {sub}; border: 1px solid transparent; border-radius: 8px; padding: 5px 8px; box-shadow: none; }}
 .icon-btn:hover {{ background-color: {icon_hover}; color: {fg}; }}
 .icon-btn:active {{ background-color: {card_active}; }}
+.inline-btn {{ background-image: none; background-color: {bg}; color: {sub}; border: 1px solid {border}; border-radius: 7px; padding: 4px 8px; box-shadow: none; }}
+.inline-btn:hover {{ background-color: {card_hover}; color: {fg}; border-color: #3b82f6; }}
+.inline-btn:active {{ background-color: {card_active}; }}
 .toast-label {{ font-size: {toast_px}px; color: {sub}; }}
 """.encode("utf-8")
 
@@ -323,19 +326,20 @@ class OneExitStatusWindow(Gtk.Window):
         exp_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self.val_export = Gtk.Label(label=self._display_export_dir(), xalign=0)
         self.val_export.get_style_context().add_class("row-val")
+        self.val_export.set_tooltip_text("Mounted inside Docker at /export (~/export)")
         self.val_export.set_ellipsize(3)
         self.val_export.set_hexpand(True)
         exp_box.pack_start(self.val_export, True, True, 0)
 
-        btn_open_exp = Gtk.Button(label="Open")
+        btn_open_exp = Gtk.Button.new_from_icon_name("folder-open-symbolic", Gtk.IconSize.BUTTON)
         btn_open_exp.set_tooltip_text("Open shared export folder in Windows Explorer")
-        btn_open_exp.get_style_context().add_class("icon-btn")
+        btn_open_exp.get_style_context().add_class("inline-btn")
         btn_open_exp.connect("clicked", self.on_open_export)
         exp_box.pack_start(btn_open_exp, False, False, 0)
 
-        btn_chg_exp = Gtk.Button(label="Change...")
-        btn_chg_exp.set_tooltip_text("Choose host folder mapped to /export inside Docker")
-        btn_chg_exp.get_style_context().add_class("icon-btn")
+        btn_chg_exp = Gtk.Button.new_from_icon_name("document-edit-symbolic", Gtk.IconSize.BUTTON)
+        btn_chg_exp.set_tooltip_text("Change shared export folder...")
+        btn_chg_exp.get_style_context().add_class("inline-btn")
         btn_chg_exp.connect("clicked", self.on_change_export)
         exp_box.pack_start(btn_chg_exp, False, False, 0)
         card.attach(k_exp, 0, len(rows), 1, 1)
@@ -428,22 +432,51 @@ class OneExitStatusWindow(Gtk.Window):
         if p.startswith("/mnt/") and len(p) >= 6 and p[5].isalpha():
             drive = p[5].upper()
             rest = p[6:].replace("/", "\\")
-            return f"{drive}:{rest} → /export"
-        return f"{p} → /export"
+            return f"{drive}:{rest}"
+        return p
 
     def on_open_export(self, _btn: Gtk.Button) -> None:
         p = self._get_export_dir()
         if not p or not os.path.isdir(p):
-            self.toast.set_text("Export folder not configured yet — click Change... to choose one.")
+            self.toast.set_text("Export folder not configured yet — click the edit icon to choose one.")
             return
-        explorer = "/mnt/c/Windows/explorer.exe"
-        if os.path.exists(explorer):
-            try:
-                win_path = subprocess.check_output(["wslpath", "-w", p], text=True, timeout=2).strip()
-                subprocess.Popen([explorer, win_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                return
-            except Exception:
-                pass
+        ps = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+        if os.path.exists(ps):
+            def worker() -> None:
+                try:
+                    win_path = subprocess.check_output(["wslpath", "-w", p], text=True, timeout=2).strip()
+                    folder_name = pathlib.Path(p).name.replace("'", "''")
+                    safe_path = win_path.replace("'", "''")
+                    cmd = (
+                        f"Start-Process explorer.exe -ArgumentList '\"{safe_path}\"';"
+                        "Start-Sleep -Milliseconds 350;"
+                        "Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;using System.Text;"
+                        "public class ExpFocus{public delegate bool EP(IntPtr h,IntPtr l);"
+                        "[DllImport(\"user32.dll\")]public static extern bool EnumWindows(EP p,IntPtr l);"
+                        "[DllImport(\"user32.dll\")]public static extern bool IsWindowVisible(IntPtr h);"
+                        "[DllImport(\"user32.dll\",CharSet=CharSet.Unicode)]public static extern int GetClassName(IntPtr h,StringBuilder s,int n);"
+                        "[DllImport(\"user32.dll\",CharSet=CharSet.Unicode)]public static extern int GetWindowText(IntPtr h,StringBuilder s,int n);"
+                        "[DllImport(\"user32.dll\")]public static extern bool SetForegroundWindow(IntPtr h);"
+                        "[DllImport(\"user32.dll\")]public static extern bool ShowWindow(IntPtr h,int n);"
+                        "[DllImport(\"user32.dll\")]public static extern bool IsIconic(IntPtr h);"
+                        "[DllImport(\"user32.dll\")]public static extern void keybd_event(byte v,byte s,uint f,UIntPtr e);"
+                        "public static IntPtr Find(string name){IntPtr r=IntPtr.Zero;EnumWindows((h,l)=>{"
+                        "if(!IsWindowVisible(h))return true;var c=new StringBuilder(64);GetClassName(h,c,64);"
+                        "if(c.ToString()!=\"CabinetWClass\")return true;var t=new StringBuilder(256);GetWindowText(h,t,256);"
+                        "if(t.ToString().IndexOf(name,StringComparison.OrdinalIgnoreCase)>=0){r=h;return false;}return true;},IntPtr.Zero);return r;}}';"
+                        f"$h=[ExpFocus]::Find('{folder_name}');"
+                        "if($h -ne [IntPtr]::Zero){"
+                        "[ExpFocus]::keybd_event(0x12,0,0,[UIntPtr]::Zero);[ExpFocus]::keybd_event(0x12,0,2,[UIntPtr]::Zero);"
+                        "if([ExpFocus]::IsIconic($h)){[ExpFocus]::ShowWindow($h,9)|Out-Null};"
+                        "[ExpFocus]::SetForegroundWindow($h)|Out-Null}"
+                    )
+                    subprocess.run([ps, "-NoProfile", "-WindowStyle", "Hidden", "-Command", cmd],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                except Exception:
+                    pass
+
+            threading.Thread(target=worker, daemon=True).start()
+            return
         subprocess.Popen(["xdg-open", p], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def _pick_windows_folder(self, initial_wsl_path: str) -> str | None:
