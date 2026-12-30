@@ -85,9 +85,7 @@ $termIcon = if (Test-Path -LiteralPath $wt) { $wt } else { Join-Path $env:System
 $dashIconFinal = if (Test-Path -LiteralPath $dashIco) { $dashIco } else { Join-Path $env:SystemRoot 'System32\shell32.dll' }
 $oneExitIconFinal = if (Test-Path -LiteralPath $oneExitIco) { $oneExitIco } else { Join-Path $env:SystemRoot 'System32\shell32.dll' }
 
-$wslDashBin = (& $wsl -d Ubuntu -- bash -lc 'echo "$HOME/.local/bin/wslg-dashboard"').Trim()
 $entries = @(
-    @{ File = 'WSLg Dashboard.lnk';    Target = $wslg;       Args = "-d Ubuntu -- `"$wslDashBin`"";                                 Desc = 'WSLg Dashboard (Home & App Library for Docker / Host)'; Icon = $dashIconFinal; IconIdx = 0 },
     @{ File = 'One Exit.lnk';          Target = $wslg;       Args = "-d Ubuntu -- /usr/bin/python3 `"$linuxApp`"";                  Desc = 'One Exit (Network Status & Mode Control)'; Icon = $oneExitIconFinal; IconIdx = 0 },
     @{ File = 'Claude (Docker).lnk';   Target = $wslg;       Args = "-d Ubuntu -- /usr/bin/python3 `"$linuxApp`" --launch claude";  Desc = 'Open Claude in active Docker mode.';   Icon = (Join-Path $iconDir 'com.anthropic.Claude.ico'); IconIdx = 0 },
     @{ File = 'Firefox (Docker).lnk';  Target = $wslg;       Args = "-d Ubuntu -- /usr/bin/python3 `"$linuxApp`" --launch firefox"; Desc = 'Open Firefox in active Docker mode.';  Icon = (Join-Path $iconDir 'firefox-esr.ico'); IconIdx = 0 },
