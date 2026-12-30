@@ -446,24 +446,39 @@ class OneExitStatusWindow(Gtk.Window):
                 pass
         subprocess.Popen(["xdg-open", p], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-    def on_change_export(self, _btn: Gtk.Button) -> None:
-        dlg = Gtk.FileChooserDialog(
-            title="Select Shared Export Folder (mapped to /export)",
-            transient_for=self,
-            action=Gtk.FileChooserAction.SELECT_FOLDER,
+    def _pick_windows_folder(self, initial_wsl_path: str) -> str | None:
+        """Open native Windows 11 folder picker and return the chosen WSL path (or None if cancelled)."""
+        ps = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+        if not os.path.exists(ps):
+            return None
+        init_win = ""
+        if initial_wsl_path and os.path.isdir(initial_wsl_path):
+            try:
+                init_win = subprocess.check_output(["wslpath", "-w", initial_wsl_path], text=True, timeout=2).strip()
+            except Exception:
+                init_win = ""
+        safe_init = init_win.replace("'", "''")
+        ps_script = (
+            "Add-Type -AssemblyName System.Windows.Forms;"
+            "$f = New-Object System.Windows.Forms.Form;"
+            "$f.TopMost = $true; $f.StartPosition = 'CenterScreen';"
+            "$d = New-Object System.Windows.Forms.FolderBrowserDialog;"
+            "$d.Description = 'Select Shared Export Folder (mapped to /export inside Docker)';"
+            "$d.UseDescriptionForTitle = $true;"
+            "$d.ShowNewFolderButton = $true;"
+            f"if ('{safe_init}' -and (Test-Path -LiteralPath '{safe_init}')) {{ $d.SelectedPath = '{safe_init}' }}"
+            "if ($d.ShowDialog($f) -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }"
         )
-        dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, "Select", Gtk.ResponseType.OK)
-        cur = self._get_export_dir()
-        if cur and os.path.isdir(cur):
-            dlg.set_current_folder(cur)
-        elif os.path.isdir("/mnt/d"):
-            dlg.set_current_folder("/mnt/d")
-        resp = dlg.run()
-        chosen = dlg.get_filename() if resp == Gtk.ResponseType.OK else None
-        dlg.destroy()
-        if not chosen:
-            return
+        res = subprocess.run([ps, "-NoProfile", "-STA", "-Command", ps_script], capture_output=True, text=True, check=False)
+        win_chosen = (res.stdout or "").strip()
+        if not win_chosen:
+            return None
+        try:
+            return subprocess.check_output(["wslpath", "-u", win_chosen], text=True, timeout=2).strip()
+        except Exception:
+            return None
 
+    def _save_export_dir(self, chosen: str) -> None:
         exp_file = WORKBENCH_ROOT / "direct" / "export-dir.local"
         exp_file.parent.mkdir(parents=True, exist_ok=True)
         exp_file.write_text(chosen + "\n", encoding="utf-8")
@@ -482,6 +497,40 @@ class OneExitStatusWindow(Gtk.Window):
 
         self.val_export.set_text(self._display_export_dir())
         self.toast.set_text("Export folder updated. Stop & Start container to apply new mount.")
+
+    def on_change_export(self, _btn: Gtk.Button) -> None:
+        cur = self._get_export_dir()
+        if os.path.exists("/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"):
+            self.toast.set_text("Waiting for Windows folder picker...")
+
+            def worker() -> None:
+                chosen = self._pick_windows_folder(cur)
+
+                def finish() -> bool:
+                    if chosen:
+                        self._save_export_dir(chosen)
+                    else:
+                        self.toast.set_text("Export folder unchanged.")
+                    return False
+
+                GLib.idle_add(finish)
+
+            threading.Thread(target=worker, daemon=True).start()
+            return
+
+        dlg = Gtk.FileChooserDialog(
+            title="Select Shared Export Folder (mapped to /export)",
+            transient_for=self,
+            action=Gtk.FileChooserAction.SELECT_FOLDER,
+        )
+        dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, "Select", Gtk.ResponseType.OK)
+        if cur and os.path.isdir(cur):
+            dlg.set_current_folder(cur)
+        resp = dlg.run()
+        chosen = dlg.get_filename() if resp == Gtk.ResponseType.OK else None
+        dlg.destroy()
+        if chosen:
+            self._save_export_dir(chosen)
 
     def on_toggle_theme(self, _btn: Gtk.Button) -> None:
         self.dark = not self.dark
