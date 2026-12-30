@@ -82,8 +82,12 @@ fi
 
 display_args=()
 if "$wslg"; then
-  docker exec "$browser" test -S /display/wayland-0
-  display_args=(-e WAYLAND_DISPLAY=/display/wayland-0 -e GTK_IM_MODULE=)
+  if docker exec "$browser" test -S /display/wslg-runtime/wayland-0; then
+    display_args=(-e WAYLAND_DISPLAY=/display/wslg-runtime/wayland-0 -e GTK_IM_MODULE=)
+  else
+    docker exec "$browser" test -S /display/wayland-0
+    display_args=(-e WAYLAND_DISPLAY=/display/wayland-0 -e GTK_IM_MODULE=)
+  fi
 fi
 if [[ "$app" == terminal ]]; then
   if ! docker exec -u 0:0 "$browser" sh -ec 'test "$(passwd -S node | cut -d" " -f2)" = P'; then

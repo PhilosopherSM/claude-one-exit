@@ -114,8 +114,12 @@ if [ "${XDG_SESSION_TYPE:-}" = x11 ] && ! docker exec "$browser" test -S /displa
     wslg=true
 fi
 if "$wslg" && [[ "$app" = claude || "$app" = firefox || "$app" = files ]]; then
-    docker exec "$browser" test -S /display/wayland-0
-    display_args=(-e WAYLAND_DISPLAY=/display/wayland-0 -e GTK_IM_MODULE=)
+    if docker exec "$browser" test -S /display/wslg-runtime/wayland-0; then
+        display_args=(-e WAYLAND_DISPLAY=/display/wslg-runtime/wayland-0 -e GTK_IM_MODULE=)
+    else
+        docker exec "$browser" test -S /display/wayland-0
+        display_args=(-e WAYLAND_DISPLAY=/display/wayland-0 -e GTK_IM_MODULE=)
+    fi
     if [ "$app" = claude ]; then
         command+=(--enable-wayland-ime --wayland-text-input-version=3)
     fi

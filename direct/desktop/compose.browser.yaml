@@ -23,7 +23,7 @@ services:
       MOZ_ENABLE_WAYLAND: '1'
       XDG_SESSION_TYPE: wayland
       XDG_RUNTIME_DIR: /run/desktop
-      WAYLAND_DISPLAY: /display/wayland-0
+      WAYLAND_DISPLAY: /display/wslg-runtime/wayland-0
       PULSE_SERVER: unix:/display/pulse-native
       HTTP_PROXY: ''
       HTTPS_PROXY: ''
@@ -34,9 +34,8 @@ services:
     volumes:
       - workspace:/workspace
       - type: bind
-        source: /mnt/wslg/runtime-dir/wayland-0
-        target: /display/wayland-0
-        read_only: true
+        source: /mnt/wslg/runtime-dir
+        target: /display/wslg-runtime
         bind:
           create_host_path: false
       - type: bind
