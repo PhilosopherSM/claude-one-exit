@@ -305,14 +305,9 @@ class OneExitStatusWindow(Gtk.Window):
         btn_zoom_in.connect("clicked", lambda _: self.adjust_scale(0.15))
         hb.pack_start(btn_zoom_in)
 
-        self.reveal_ips = False
+        self.reveal_exit = False
+        self.reveal_upstream = False
         self._last_status: tuple[str | None, str | None, str, dict[str, str | bool]] | None = None
-
-        self.eye_btn = Gtk.Button.new_from_icon_name("view-reveal-symbolic", Gtk.IconSize.BUTTON)
-        self.eye_btn.get_style_context().add_class("icon-btn")
-        self.eye_btn.set_tooltip_text("Show / hide IP addresses")
-        self.eye_btn.connect("clicked", self.on_toggle_reveal_ips)
-        hb.pack_end(self.eye_btn)
 
         btn_refresh = Gtk.Button.new_from_icon_name("view-refresh-symbolic", Gtk.IconSize.BUTTON)
         btn_refresh.get_style_context().add_class("icon-btn")
@@ -342,12 +337,12 @@ class OneExitStatusWindow(Gtk.Window):
         root.pack_start(card, True, True, 0)
 
         rows = [
-            ("Container:", "val_container"),
-            ("Mihomo Proxy:", "val_mihomo"),
-            ("Tailscale Exit:", "val_tailscale"),
-            ("Upstream:", "val_upstream"),
+            ("Container:", "val_container", None),
+            ("Mihomo Proxy:", "val_mihomo", None),
+            ("Tailscale Exit:", "val_tailscale", "exit"),
+            ("Upstream:", "val_upstream", "upstream"),
         ]
-        for idx, (label_text, attr) in enumerate(rows):
+        for idx, (label_text, attr, eye_key) in enumerate(rows):
             k = Gtk.Label(label=label_text, xalign=0)
             k.get_style_context().add_class("row-key")
             v = Gtk.Label(label="Checking...", xalign=0)
@@ -355,7 +350,18 @@ class OneExitStatusWindow(Gtk.Window):
             v.set_hexpand(True)
             setattr(self, attr, v)
             card.attach(k, 0, idx, 1, 1)
-            card.attach(v, 1, idx, 1, 1)
+            if eye_key:
+                row_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+                row_box.pack_start(v, True, True, 0)
+                eye = Gtk.Button.new_from_icon_name("view-conceal-symbolic", Gtk.IconSize.BUTTON)
+                eye.set_tooltip_text("Show IP address")
+                eye.get_style_context().add_class("inline-btn")
+                eye.connect("clicked", self.on_toggle_eye, eye_key)
+                setattr(self, f"btn_eye_{eye_key}", eye)
+                row_box.pack_end(eye, False, False, 0)
+                card.attach(row_box, 1, idx, 1, 1)
+            else:
+                card.attach(v, 1, idx, 1, 1)
 
         # Shared Export Folder row (host folder <-> /export inside container)
         k_exp = Gtk.Label(label="Export Folder:", xalign=0)
@@ -653,26 +659,35 @@ class OneExitStatusWindow(Gtk.Window):
         sc.add_class("ok-val" if ok is True else ("warn-val" if ok is False else "row-val"))
         lbl.set_text(text)
 
-    def on_toggle_reveal_ips(self, _btn: Gtk.Button) -> None:
-        self.reveal_ips = not self.reveal_ips
-        icon = "view-conceal-symbolic" if self.reveal_ips else "view-reveal-symbolic"
-        self.eye_btn.set_image(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.BUTTON))
+    def on_toggle_eye(self, _btn: Gtk.Button, key: str) -> None:
+        if key == "exit":
+            self.reveal_exit = not self.reveal_exit
+            shown = self.reveal_exit
+            btn = self.btn_eye_exit
+        else:
+            self.reveal_upstream = not self.reveal_upstream
+            shown = self.reveal_upstream
+            btn = self.btn_eye_upstream
+        # Icon reflects current visibility state: open eye when visible, slashed eye when hidden
+        icon = "view-reveal-symbolic" if shown else "view-conceal-symbolic"
+        btn.set_image(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.BUTTON))
+        btn.set_tooltip_text("Hide IP address" if shown else "Show IP address")
         if self._last_status is not None:
             self._apply_status(*self._last_status)
 
     def _mask_exit_text(self, text: str) -> str:
-        if self.reveal_ips or "(" not in text or ")" not in text:
+        if self.reveal_exit or "(" not in text or ")" not in text:
             return text
         left, rest = text.split("(", 1)
         _ip, right = rest.split(")", 1)
-        return f"{left}(•••.•••.•••.•••){right}"
+        return f"{left}(***.***.***.***){right}"
 
     def _mask_upstream(self, text: str) -> str:
-        if self.reveal_ips or text in ("—", "None", "Not configured", ""):
+        if self.reveal_upstream or text in ("—", "None", "Not configured", ""):
             return text
         if ":" in text:
-            return "•••.•••.•••.•••:••••"
-        return "•••.•••.•••.•••"
+            return "***.***.***.***:****"
+        return "***.***.***.***"
 
     def _apply_status(self, running: str | None, stack_running: str | None, pref: str, health: dict[str, str | bool]) -> bool:
         self._last_status = (running, stack_running, pref, health)
