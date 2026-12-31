@@ -78,8 +78,26 @@
    docker compose exec probe curl -4 -fsS https://api.ipify.org
    ```
 
-### 第 4 步：Windows 开始菜单、任务栏图标与 WSLg Dashboard（推荐）
-1. **创建 Windows 开始菜单快捷方式**（在 **Windows PowerShell** 执行，这是唯一的 Windows 侧步骤）：自动从 SVG 生成 `.ico` 图标，并生成 **One Exit**、**Claude (Docker)**、**Firefox (Docker)**、**Terminal (Docker)** 快捷入口：
+### 第 4 步：接入客户端 —— T3 Code（推荐）或 WSLg Dashboard（需要 GUI 时）
+
+按你的使用习惯任选其一（也可以同时使用）：
+
+#### 方式 A：[T3 Code](https://github.com/pingdotgg/t3code) 混合调度 *（推荐，无需开 Linux GUI）*
+在 **T3 Code 同一个本地环境、同一条对话里**随时切换 **Codex / OpenCode（走本机网络）** 与 **Claude（严格走 Docker Tailscale 单出口）**：
+1. 在 **Windows PowerShell** 中现场编译原生桥接程序（调用系统自带 C# 编译器，仓库零预编译二进制）：
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\Build-T3-Claude-Bridge.ps1
+   ```
+   *（也可以直接在 **One Exit** 面板的 **T3 Code Bridge** 一行点 **Build / Copy Path** 一键编译并复制路径。）*
+2. 在 T3 Code 中保持 **WSL backend = Off**（Codex 与 OpenCode 照常跑在 Windows 本地）。
+3. 打开 **T3 Code → Settings → Providers → Claude → Binary path**，粘贴路径：
+   ```text
+   %LOCALAPPDATA%\ClaudeOneExit\bin\claude-one-exit-bridge.exe
+   ```
+4. 在 T3 Code 中打开共享导出目录（如 `D:\DockerCopy`）下的项目即可。桥接脚本 [`scripts/t3-claude-bridge.py`](scripts/t3-claude-bridge.py) 会自动完成 `D:\DockerCopy` ↔ `/export` 路径映射、同步探活 `--settings` 临时文件并自动定位容器内 `claude` CLI，全程零防火墙改动。
+
+#### 方式 B：Windows 开始菜单与 [WSLg Dashboard](https://github.com/PhilosopherSM/wslg-dashboard) *（需要使用 Claude Desktop、Firefox 等 Linux GUI 应用时）*
+1. **创建 Windows 开始菜单快捷方式**（在 **Windows PowerShell** 执行）：自动从 SVG 生成 `.ico` 图标，并生成 **One Exit**、**Claude (Docker)**、**Firefox (Docker)**、**Terminal (Docker)** 快捷入口：
    ```powershell
    powershell -ExecutionPolicy Bypass -File gnome-wslg\Install-Docker-StartMenu.ps1
    ```
@@ -87,7 +105,7 @@
    ```bash
    sudo bash scripts/register-wslg-icons.sh
    ```
-3. **安装 [WSLg Dashboard](https://github.com/PhilosopherSM/wslg-dashboard)**（在 **Ubuntu WSL 终端** 执行，**推荐搭配**）：
+3. **安装 [WSLg Dashboard](https://github.com/PhilosopherSM/wslg-dashboard)**（在 **Ubuntu WSL 终端** 执行，GUI 场景推荐搭配）：
    ```bash
    echo "deb [trusted=yes] https://philosophersm.github.io/wslg-dashboard stable main" | sudo tee /etc/apt/sources.list.d/wslg-dashboard.list
    sudo apt update && sudo apt install -y wslg-dashboard
@@ -102,24 +120,6 @@
 | :--- | :--- | :--- |
 | **Direct（直连）** | `应用容器 → Tailscale → 出口节点 → 互联网` | 可直连 Tailscale 的网络，延迟最低。 |
 | **Upstream Proxy（上游代理）** | `应用容器 → Tailscale 加密隧道 → [经 Mihomo 转发] → 出口节点 → 互联网` | 无法直连 Tailscale 的受限网络；Mihomo 仅承运加密隧道，看不到任何明文业务流量。可直接在 **One Exit → Subscription → Manage** 中导入订阅链接/本地 YAML 并测速选节点。 |
-
----
-
-## T3 Code 混合调度（本地 Codex / OpenCode + Docker 单出口 Claude）
-
-想在 **T3 Code 同一个本地环境、同一条对话里**随时切换 **Codex / OpenCode（走本机网络）** 与 **Claude（严格走 Docker Tailscale 单出口）**？
-
-1. 在 Windows 本机编译原生桥接程序（调用 Windows 系统自带 C# 编译器现场编译极简 `.exe`，仓库零预编译二进制）：
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts\Build-T3-Claude-Bridge.ps1
-   ```
-   *（也可以直接在 **One Exit** 面板的 **T3 Code Bridge** 一行点 **Build / Copy Path** 一键编译并复制路径。）*
-2. 在 T3 Code 中保持 **WSL backend = Off**（Codex 与 OpenCode 照常跑在 Windows 本地）。
-3. 打开 **T3 Code → Settings → Providers → Claude → Binary path**，粘贴路径：
-   ```text
-   %LOCALAPPDATA%\ClaudeOneExit\bin\claude-one-exit-bridge.exe
-   ```
-4. 在 T3 Code 中打开共享导出目录（如 `D:\DockerCopy`）下的项目即可。桥接脚本 [`scripts/t3-claude-bridge.py`](scripts/t3-claude-bridge.py) 会自动完成 `D:\DockerCopy` ↔ `/export` 路径映射、同步探活 `--settings` 临时文件并自动定位容器内 `claude` CLI，全程零防火墙改动。
 
 ---
 

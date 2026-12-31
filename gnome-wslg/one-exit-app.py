@@ -92,6 +92,12 @@ list, list row {{ background-color: {card}; color: {fg}; }}
 list row {{ border-bottom: 1px solid {border}; }}
 list row:hover {{ background-color: {card_hover}; }}
 radiobutton, checkbutton {{ color: {fg}; }}
+menu {{ background-color: {card}; color: {fg}; border: 1px solid {border}; border-radius: 10px; padding: 6px; }}
+menu menuitem {{ color: {fg}; border-radius: 7px; padding: 7px 12px; }}
+menu menuitem:hover {{ background-color: {card_hover}; color: #2563eb; }}
+menu separator {{ background-color: {border}; margin: 4px 6px; }}
+.link-btn {{ background-image: none; background-color: transparent; color: #3b82f6; border: none; padding: 2px 4px; font-weight: 600; box-shadow: none; }}
+.link-btn:hover {{ color: #2563eb; text-decoration: underline; }}
 headerbar {{ background-image: none; background-color: {hdr}; color: {fg}; border-bottom: 1px solid {border}; border-radius: 12px 12px 0 0; box-shadow: none; padding: 6px 12px; }}
 .status-card {{ background-color: {card}; border: 1px solid {border}; border-radius: 12px; padding: {round(14 * scale)}px; }}
 .row-key {{ color: {sub}; font-size: {key_px}px; font-weight: 600; }}
@@ -324,7 +330,6 @@ class OneExitStatusWindow(Gtk.Window):
         hb = Gtk.HeaderBar()
         hb.set_show_close_button(True)
         hb.set_title("One Exit")
-        hb.set_subtitle("Network Status & Mode Control")
 
         btn_zoom_out = Gtk.Button.new_from_icon_name("zoom-out-symbolic", Gtk.IconSize.BUTTON)
         btn_zoom_out.get_style_context().add_class("icon-btn")
@@ -341,6 +346,25 @@ class OneExitStatusWindow(Gtk.Window):
         self.reveal_exit = False
         self.reveal_upstream = False
         self._last_status: tuple[str | None, str | None, str, dict[str, str | bool | None]] | None = None
+
+        menu_btn = Gtk.MenuButton()
+        menu_btn.set_image(Gtk.Image.new_from_icon_name("open-menu-symbolic", Gtk.IconSize.BUTTON))
+        menu_btn.get_style_context().add_class("icon-btn")
+        menu_btn.set_tooltip_text("Menu & Information")
+        app_menu = Gtk.Menu()
+        mi_sub = Gtk.MenuItem(label="Subscription & Nodes...")
+        mi_sub.connect("activate", lambda _: self.on_configure_upstream())
+        app_menu.append(mi_sub)
+        mi_t3 = Gtk.MenuItem(label="Copy / Build T3 Code Bridge")
+        mi_t3.connect("activate", lambda _: self.on_t3_bridge_action(self.btn_t3_action))
+        app_menu.append(mi_t3)
+        app_menu.append(Gtk.SeparatorMenuItem())
+        mi_about = Gtk.MenuItem(label="About & Information")
+        mi_about.connect("activate", lambda _: self.on_show_about())
+        app_menu.append(mi_about)
+        app_menu.show_all()
+        menu_btn.set_popup(app_menu)
+        hb.pack_end(menu_btn)
 
         btn_refresh = Gtk.Button.new_from_icon_name("view-refresh-symbolic", Gtk.IconSize.BUTTON)
         btn_refresh.get_style_context().add_class("icon-btn")
@@ -611,6 +635,81 @@ class OneExitStatusWindow(Gtk.Window):
             GLib.idle_add(finish)
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _open_url(self, url: str) -> None:
+        cmd_exe = "/mnt/c/Windows/System32/cmd.exe"
+        if os.path.exists(cmd_exe):
+            subprocess.Popen(
+                [cmd_exe, "/c", "start", "", url],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            return
+        subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def on_show_about(self) -> None:
+        existing = getattr(self, "_about_win", None)
+        if existing is not None and existing.get_visible():
+            existing.present()
+            return
+
+        win = Gtk.Window(title="About One Exit")
+        win.set_default_size(round(440 * self.ui_scale), 1)
+        win.set_resizable(False)
+        win.set_position(Gtk.WindowPosition.CENTER)
+
+        hb = Gtk.HeaderBar()
+        hb.set_show_close_button(True)
+        hb.set_title("About One Exit")
+        win.set_titlebar(hb)
+
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        outer.set_border_width(18)
+
+        title = Gtk.Label(label="Claude One Exit", xalign=0)
+        title.get_style_context().add_class("row-val")
+        outer.pack_start(title, False, False, 0)
+
+        desc = Gtk.Label(
+            label="Fail-closed single-exit WSLg + Docker workbench for Claude, Firefox, and Linux CLI/GUI tools.",
+            xalign=0,
+        )
+        desc.set_line_wrap(True)
+        desc.set_max_width_chars(46)
+        desc.get_style_context().add_class("toast-label")
+        outer.pack_start(desc, False, False, 0)
+
+        grid = Gtk.Grid(column_spacing=16, row_spacing=8)
+        grid.get_style_context().add_class("status-card")
+        info_rows = [
+            ("License:", "MITNC-1.1", None),
+            ("GitHub:", "PhilosopherSM/claude-one-exit", "https://github.com/PhilosopherSM/claude-one-exit"),
+            ("T3 Code:", "pingdotgg/t3code", "https://github.com/pingdotgg/t3code"),
+            ("Mihomo:", "MetaCubeX/mihomo", "https://github.com/MetaCubeX/mihomo"),
+            ("WSLg Dashboard:", "PhilosopherSM/wslg-dashboard", "https://github.com/PhilosopherSM/wslg-dashboard"),
+        ]
+        for idx, (k_txt, v_txt, url) in enumerate(info_rows):
+            k = Gtk.Label(label=k_txt, xalign=0)
+            k.get_style_context().add_class("row-key")
+            grid.attach(k, 0, idx, 1, 1)
+            if url:
+                btn = Gtk.Button(label=v_txt)
+                btn.set_halign(Gtk.Align.START)
+                btn.set_tooltip_text(url)
+                btn.get_style_context().add_class("link-btn")
+                btn.connect("clicked", lambda _b, u=url: self._open_url(u))
+                grid.attach(btn, 1, idx, 1, 1)
+            else:
+                v = Gtk.Label(label=v_txt, xalign=0)
+                v.get_style_context().add_class("row-val")
+                grid.attach(v, 1, idx, 1, 1)
+        outer.pack_start(grid, False, False, 0)
+
+        win.add(outer)
+        win.connect("destroy", lambda _: setattr(self, "_about_win", None))
+        self._about_win = win
+        win.show_all()
+        win.present()
 
     def _display_subscription_summary(self) -> str:
         env = _read_proxy_env()
