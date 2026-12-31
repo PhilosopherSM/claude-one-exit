@@ -79,7 +79,7 @@ def _build_css(dark: bool, scale: float = 1.0) -> bytes:
     pad_v = round(9 * scale)
     pad_h = round(13 * scale)
     return f"""
-window, button, label, headerbar {{ text-shadow: none; -gtk-icon-shadow: none; }}
+window, button, label, headerbar {{ text-shadow: none; -gtk-icon-shadow: none; outline: none; }}
 decoration {{ border-radius: 12px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22), 0 0 0 1px {border}; }}
 window, window.csd, dialog, messagedialog {{ background-color: {bg}; color: {fg}; font-size: {base_px}px; border-radius: 0 0 12px 12px; }}
 dialog label, messagedialog label {{ color: {fg}; }}
@@ -123,6 +123,9 @@ headerbar {{ background-image: none; background-color: {hdr}; color: {fg}; borde
 .inline-btn {{ background-image: none; background-color: {bg}; color: {sub}; border: 1px solid {border}; border-radius: 7px; padding: 4px 8px; box-shadow: none; }}
 .inline-btn:hover {{ background-color: {card_hover}; color: {fg}; border-color: #3b82f6; }}
 .inline-btn:active {{ background-color: {card_active}; }}
+.pill-btn {{ background-image: none; background-color: {bg}; color: {fg}; border: 1px solid {border}; border-radius: 7px; padding: 4px 10px; font-size: {toast_px}px; font-weight: 600; box-shadow: none; }}
+.pill-btn:hover {{ background-color: {card_hover}; color: #2563eb; border-color: #3b82f6; }}
+.pill-btn:active {{ background-color: {card_active}; }}
 .toast-label {{ font-size: {toast_px}px; color: {sub}; }}
 tooltip, tooltip.background {{ background-color: {card}; color: {fg}; border: 1px solid {border}; border-radius: 8px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.14); }}
 tooltip decoration {{ border-radius: 8px; box-shadow: none; border: none; }}
@@ -185,43 +188,61 @@ def container_for(mode: str) -> str:
     return PROXY_CONTAINER if mode == "proxy" else DIRECT_CONTAINER
 
 
-def check_network_health(mode: str) -> dict[str, str | bool]:
-    """Query Mihomo, Tailscale, Exit Node, and active upstream endpoint without blocking UI."""
+def check_network_health(mode: str) -> dict[str, str | bool | None]:
+    """Query Mihomo relay, Tailscale exit node, and active endpoint without blocking UI."""
     env = _read_proxy_env()
-    upstream = f"{env.get('UPSTREAM_IP', '—')}:{env.get('UPSTREAM_PORT', '—')}" if mode == "proxy" else "Direct (no upstream)"
-    mihomo_ok = True
-    mihomo_text = "N/A (Direct)"
+    ep_ip = env.get("UPSTREAM_IP", "").strip()
+    ep_port = env.get("UPSTREAM_PORT", "").strip()
+    upstream = f"{ep_ip}:{ep_port}" if (mode == "proxy" and ep_ip and ep_port) else ""
+
+    mihomo_ok: bool | None = None
+    mihomo_text = "Off (Direct)"
     if mode == "proxy":
         try:
-            st = subprocess.check_output(
-                ["docker", "inspect", "-f", "{{.State.Health.Status}}", PROXY_MIHOMO],
+            raw_m = subprocess.check_output(
+                ["docker", "inspect", "-f", "{{.State.Running}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}", PROXY_MIHOMO],
                 stderr=subprocess.DEVNULL, text=True, timeout=2,
             ).strip()
-            mihomo_ok = st == "healthy"
-            mihomo_text = "Healthy ✓" if mihomo_ok else f"Offline ({st or 'stopped'}) ⚠"
+            running_m, health_m = (raw_m.split("|", 1) + [""])[:2]
+            if running_m != "true":
+                mihomo_ok = None
+                mihomo_text = "Stopped"
+            elif health_m == "healthy":
+                mihomo_ok = True
+                mihomo_text = "Healthy ✓"
+            else:
+                mihomo_ok = False
+                mihomo_text = f"Unhealthy ({health_m or 'starting'}) ⚠"
         except Exception:
-            mihomo_ok = False
-            mihomo_text = "Not Running ⚠"
+            mihomo_ok = None
+            mihomo_text = "Stopped"
 
     ts_container = PROXY_TAILSCALE if mode == "proxy" else DIRECT_TAILSCALE
-    ts_ok = False
-    exit_text = "Offline ⚠"
+    ts_ok: bool | None = None
+    exit_text = "Stopped"
     try:
-        raw = subprocess.check_output(
-            ["docker", "exec", ts_container, "tailscale", "status", "--json"],
-            stderr=subprocess.DEVNULL, text=True, timeout=4,
-        )
-        data = json.loads(raw)
-        exit_st = data.get("ExitNodeStatus") or {}
-        if data.get("BackendState") == "Running" and exit_st.get("Online"):
-            ips = exit_st.get("TailscaleIPs") or []
-            ip_str = ips[0].split("/")[0] if ips else "Online"
-            ts_ok = True
-            exit_text = f"Online ({ip_str}) ✓"
-        else:
-            exit_text = f"Not Ready ({data.get('BackendState', 'Unknown')}) ⚠"
+        ts_running = subprocess.check_output(
+            ["docker", "inspect", "-f", "{{.State.Running}}", ts_container],
+            stderr=subprocess.DEVNULL, text=True, timeout=2,
+        ).strip()
+        if ts_running == "true":
+            raw = subprocess.check_output(
+                ["docker", "exec", ts_container, "tailscale", "status", "--json"],
+                stderr=subprocess.DEVNULL, text=True, timeout=4,
+            )
+            data = json.loads(raw)
+            exit_st = data.get("ExitNodeStatus") or {}
+            if data.get("BackendState") == "Running" and exit_st.get("Online"):
+                ips = exit_st.get("TailscaleIPs") or []
+                ip_str = ips[0].split("/")[0] if ips else "Online"
+                ts_ok = True
+                exit_text = f"Online ({ip_str}) ✓"
+            else:
+                ts_ok = False
+                exit_text = f"Not Ready ({data.get('BackendState', 'Unknown')}) ⚠"
     except Exception:
-        exit_text = "Gateway Offline ⚠"
+        ts_ok = None
+        exit_text = "Stopped"
 
     return {
         "mihomo_ok": mihomo_ok,
@@ -286,7 +307,7 @@ class OneExitStatusWindow(Gtk.Window):
                 self.ui_scale = max(0.85, min(1.8, float(SCALE_FILE.read_text(encoding="utf-8").strip())))
             except ValueError:
                 self.ui_scale = 1.0
-        self.set_default_size(round(500 * self.ui_scale), round(340 * self.ui_scale))
+        self.set_default_size(round(500 * self.ui_scale), round(295 * self.ui_scale))
         self.set_resizable(True)
         self.set_position(Gtk.WindowPosition.CENTER)
 
@@ -339,45 +360,59 @@ class OneExitStatusWindow(Gtk.Window):
         root.set_border_width(16)
         self.add(root)
 
-        # Status Card
-        card = Gtk.Grid(column_spacing=16, row_spacing=10)
+        # Status Card (4 clean, self-explanatory rows)
+        card = Gtk.Grid(column_spacing=16, row_spacing=12)
         card.get_style_context().add_class("status-card")
-        root.pack_start(card, True, True, 0)
+        root.pack_start(card, False, False, 0)
 
-        rows = [
-            ("Container:", "val_container", None),
-            ("Mihomo Proxy:", "val_mihomo", None),
-            ("Tailscale Exit:", "val_tailscale", "exit"),
-            ("Upstream:", "val_upstream", "upstream"),
-        ]
-        for idx, (label_text, attr, eye_key) in enumerate(rows):
-            k = Gtk.Label(label=label_text, xalign=0)
-            k.get_style_context().add_class("row-key")
-            v = Gtk.Label(label="Checking...", xalign=0)
-            v.get_style_context().add_class("row-val")
-            v.set_hexpand(True)
-            setattr(self, attr, v)
-            card.attach(k, 0, idx, 1, 1)
-            if eye_key:
-                row_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-                row_box.pack_start(v, True, True, 0)
-                if eye_key == "upstream":
-                    btn_cfg = Gtk.Button.new_from_icon_name("emblem-system-symbolic", Gtk.IconSize.BUTTON)
-                    btn_cfg.set_tooltip_text("Configure subscription & select upstream nodes...")
-                    btn_cfg.get_style_context().add_class("inline-btn")
-                    btn_cfg.connect("clicked", self.on_configure_upstream)
-                    row_box.pack_end(btn_cfg, False, False, 0)
-                eye = Gtk.Button.new_from_icon_name("view-conceal-symbolic", Gtk.IconSize.BUTTON)
-                eye.set_tooltip_text("Show IP address")
-                eye.get_style_context().add_class("inline-btn")
-                eye.connect("clicked", self.on_toggle_eye, eye_key)
-                setattr(self, f"btn_eye_{eye_key}", eye)
-                row_box.pack_end(eye, False, False, 0)
-                card.attach(row_box, 1, idx, 1, 1)
-            else:
-                card.attach(v, 1, idx, 1, 1)
+        # Row 0: Workspace status
+        k_ws = Gtk.Label(label="Workspace:", xalign=0)
+        k_ws.get_style_context().add_class("row-key")
+        self.val_container = Gtk.Label(label="Checking...", xalign=0)
+        self.val_container.get_style_context().add_class("row-val")
+        self.val_container.set_hexpand(True)
+        card.attach(k_ws, 0, 0, 1, 1)
+        card.attach(self.val_container, 1, 0, 1, 1)
 
-        # Shared Export Folder row (host folder <-> /export inside container)
+        # Row 1: Tailscale Exit Node
+        k_ts = Gtk.Label(label="Tailscale Exit:", xalign=0)
+        k_ts.get_style_context().add_class("row-key")
+        ts_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.val_tailscale = Gtk.Label(label="Checking...", xalign=0)
+        self.val_tailscale.get_style_context().add_class("row-val")
+        self.val_tailscale.set_hexpand(True)
+        ts_box.pack_start(self.val_tailscale, True, True, 0)
+        self.btn_eye_exit = Gtk.Button.new_from_icon_name("view-conceal-symbolic", Gtk.IconSize.BUTTON)
+        self.btn_eye_exit.set_tooltip_text("Show Exit Node IP")
+        self.btn_eye_exit.get_style_context().add_class("inline-btn")
+        self.btn_eye_exit.connect("clicked", self.on_toggle_eye, "exit")
+        ts_box.pack_end(self.btn_eye_exit, False, False, 0)
+        card.attach(k_ts, 0, 1, 1, 1)
+        card.attach(ts_box, 1, 1, 1, 1)
+
+        # Row 2: Proxy Relay (Mihomo + Subscription / Node selector)
+        k_pr = Gtk.Label(label="Proxy Relay:", xalign=0)
+        k_pr.get_style_context().add_class("row-key")
+        pr_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.val_relay = Gtk.Label(label="Checking...", xalign=0)
+        self.val_relay.get_style_context().add_class("row-val")
+        self.val_relay.set_ellipsize(3)
+        self.val_relay.set_hexpand(True)
+        pr_box.pack_start(self.val_relay, True, True, 0)
+        self.btn_nodes = Gtk.Button(label="Nodes")
+        self.btn_nodes.set_tooltip_text("Manage subscription & select Mihomo relay nodes")
+        self.btn_nodes.get_style_context().add_class("pill-btn")
+        self.btn_nodes.connect("clicked", self.on_configure_upstream)
+        pr_box.pack_end(self.btn_nodes, False, False, 0)
+        self.btn_eye_upstream = Gtk.Button.new_from_icon_name("view-conceal-symbolic", Gtk.IconSize.BUTTON)
+        self.btn_eye_upstream.set_tooltip_text("Show relay server IP")
+        self.btn_eye_upstream.get_style_context().add_class("inline-btn")
+        self.btn_eye_upstream.connect("clicked", self.on_toggle_eye, "upstream")
+        pr_box.pack_end(self.btn_eye_upstream, False, False, 0)
+        card.attach(k_pr, 0, 2, 1, 1)
+        card.attach(pr_box, 1, 2, 1, 1)
+
+        # Row 3: Shared Export Folder (host folder <-> /export inside container)
         k_exp = Gtk.Label(label="Export Folder:", xalign=0)
         k_exp.get_style_context().add_class("row-key")
         exp_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
@@ -388,19 +423,19 @@ class OneExitStatusWindow(Gtk.Window):
         self.val_export.set_hexpand(True)
         exp_box.pack_start(self.val_export, True, True, 0)
 
-        btn_open_exp = Gtk.Button.new_from_icon_name("folder-open-symbolic", Gtk.IconSize.BUTTON)
+        btn_open_exp = Gtk.Button(label="Open")
         btn_open_exp.set_tooltip_text("Open shared export folder in Windows Explorer")
-        btn_open_exp.get_style_context().add_class("inline-btn")
+        btn_open_exp.get_style_context().add_class("pill-btn")
         btn_open_exp.connect("clicked", self.on_open_export)
         exp_box.pack_start(btn_open_exp, False, False, 0)
 
-        btn_chg_exp = Gtk.Button.new_from_icon_name("document-edit-symbolic", Gtk.IconSize.BUTTON)
-        btn_chg_exp.set_tooltip_text("Change shared export folder...")
-        btn_chg_exp.get_style_context().add_class("inline-btn")
+        btn_chg_exp = Gtk.Button(label="Change")
+        btn_chg_exp.set_tooltip_text("Change shared export folder")
+        btn_chg_exp.get_style_context().add_class("pill-btn")
         btn_chg_exp.connect("clicked", self.on_change_export)
         exp_box.pack_start(btn_chg_exp, False, False, 0)
-        card.attach(k_exp, 0, len(rows), 1, 1)
-        card.attach(exp_box, 1, len(rows), 1, 1)
+        card.attach(k_exp, 0, 3, 1, 1)
+        card.attach(exp_box, 1, 3, 1, 1)
 
         # Mode Segmented Selector (left) + Lifecycle Controls (right)
         controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
@@ -756,21 +791,34 @@ class OneExitStatusWindow(Gtk.Window):
             return text, False
         return "Hidden", True
 
-    def _apply_status(self, running: str | None, stack_running: str | None, pref: str, health: dict[str, str | bool]) -> bool:
+    def _apply_status(self, running: str | None, stack_running: str | None, pref: str, health: dict[str, str | bool | None]) -> bool:
         self._last_status = (running, stack_running, pref, health)
         self.active_mode = running
         self.stack_mode = stack_running
+        eff_mode = running or stack_running or pref
+
         if running:
             self._set_val(self.val_container, f"Running ({running.title()})", True)
         elif stack_running:
             self._set_val(self.val_container, f"Gateway Only ({stack_running.title()})", None)
         else:
-            self._set_val(self.val_container, f"Stopped ({pref.title()} selected)", None)
+            self._set_val(self.val_container, f"Stopped ({pref.title()} selected)", None, muted=True)
 
-        self._set_val(self.val_mihomo, str(health["mihomo_text"]), bool(health["mihomo_ok"]) if (running or stack_running or pref) == "proxy" else None)
-        self._set_val(self.val_tailscale, self._mask_exit_text(str(health["exit_text"])), bool(health["ts_ok"]))
-        up_text, up_muted = self._mask_upstream(str(health["upstream"]))
-        self._set_val(self.val_upstream, up_text, None, muted=up_muted)
+        ts_ok = health.get("ts_ok")
+        ts_text = self._mask_exit_text(str(health["exit_text"]))
+        self._set_val(self.val_tailscale, ts_text, ts_ok if isinstance(ts_ok, bool) else None, muted=(ts_ok is None))
+
+        m_ok = health.get("mihomo_ok")
+        m_text = str(health["mihomo_text"])
+        up_ep = str(health.get("upstream") or "")
+        if eff_mode != "proxy":
+            self._set_val(self.val_relay, "Off (Direct)", None, muted=True)
+        else:
+            if self.reveal_upstream and up_ep:
+                relay_text = f"{m_text.replace(' ✓', '')} · {up_ep}"
+                self._set_val(self.val_relay, relay_text, m_ok if isinstance(m_ok, bool) else None, muted=(m_ok is None))
+            else:
+                self._set_val(self.val_relay, m_text, m_ok if isinstance(m_ok, bool) else None, muted=(m_ok is None))
 
         for b in (self.btn_proxy, self.btn_direct):
             sc = b.get_style_context()
