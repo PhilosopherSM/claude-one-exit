@@ -748,13 +748,18 @@ class OneExitStatusWindow(Gtk.Window):
         lbl.set_text(text)
 
     def on_configure_upstream(self, _btn: Gtk.Button | None = None) -> None:
+        existing = getattr(self, "_upstream_win", None)
+        if existing is not None and existing.get_visible():
+            existing.present()
+            return
         if str(SCRIPT_DIR) not in sys.path:
             sys.path.insert(0, str(SCRIPT_DIR))
         from upstream_dialog import UpstreamDialog
 
-        dlg = UpstreamDialog(self, WORKBENCH_ROOT, CONFIG_DIR, self._on_upstream_applied)
-        dlg.run()
-        dlg.destroy()
+        win = UpstreamDialog(self, WORKBENCH_ROOT, CONFIG_DIR, self._on_upstream_applied)
+        win.connect("destroy", lambda _: setattr(self, "_upstream_win", None))
+        self._upstream_win = win
+        win.present()
 
     def _on_upstream_applied(self, pool: list[dict]) -> None:
         self.val_sub.set_text(self._display_subscription_summary())

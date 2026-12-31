@@ -468,8 +468,8 @@ class NodesPanel(Gtk.Box):
         threading.Thread(target=worker, daemon=True).start()
 
 
-class UpstreamDialog(Gtk.Dialog):
-    """Backwards-compatible modal wrapper around NodesPanel."""
+class UpstreamDialog(Gtk.Window):
+    """Independent top-level window for managing subscription & proxy relay nodes."""
 
     def __init__(
         self,
@@ -478,13 +478,27 @@ class UpstreamDialog(Gtk.Dialog):
         config_dir: pathlib.Path,
         on_applied: Callable[[list[dict[str, Any]]], None],
     ) -> None:
-        super().__init__(title="Upstream Subscription & Nodes", transient_for=parent, modal=True)
+        super().__init__(title="Upstream Subscription & Nodes")
         scale = getattr(parent, "ui_scale", 1.0)
         self.set_default_size(round(680 * scale), round(480 * scale))
         self.set_resizable(True)
-        box = self.get_content_area()
+        self.set_position(Gtk.WindowPosition.CENTER)
+
+        hb = Gtk.HeaderBar()
+        hb.set_show_close_button(True)
+        hb.set_title("Upstream Subscription & Nodes")
+        hb.set_subtitle("One Exit")
+        self.set_titlebar(hb)
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         box.set_border_width(16)
-        self.panel = NodesPanel(parent, workbench_root, config_dir, lambda pool: (on_applied(pool), self.response(Gtk.ResponseType.OK)))
+        self.panel = NodesPanel(
+            self,
+            workbench_root,
+            config_dir,
+            lambda pool: (on_applied(pool), self.close()),
+        )
         box.pack_start(self.panel, True, True, 0)
+        self.add(box)
         self.show_all()
         self.panel.ensure_loaded()
