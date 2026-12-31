@@ -85,10 +85,10 @@ fi
 display_args=()
 if "$wslg"; then
   if docker exec "$browser" test -S /display/wslg-runtime/wayland-0; then
-    display_args=(-e WAYLAND_DISPLAY=/display/wslg-runtime/wayland-0 -e GTK_IM_MODULE=)
+    display_args=(-e WAYLAND_DISPLAY=/display/wslg-runtime/wayland-0 -e GTK_IM_MODULE= -e XCURSOR_SIZE=32)
   else
     docker exec "$browser" test -S /display/wayland-0
-    display_args=(-e WAYLAND_DISPLAY=/display/wayland-0 -e GTK_IM_MODULE=)
+    display_args=(-e WAYLAND_DISPLAY=/display/wayland-0 -e GTK_IM_MODULE= -e XCURSOR_SIZE=32)
   fi
 fi
 if [[ "$app" == terminal ]]; then

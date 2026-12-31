@@ -69,7 +69,7 @@ RUN set -eu; apt-get update; \
         '    <edit name="antialias" mode="assign"><bool>true</bool></edit>' \
         '    <edit name="hinting" mode="assign"><bool>true</bool></edit>' \
         '    <edit name="hintstyle" mode="assign"><const>hintslight</const></edit>' \
-        '    <edit name="rgba" mode="assign"><const>rgb</const></edit>' \
+        '    <edit name="rgba" mode="assign"><const>none</const></edit>' \
         '  </match>' \
         '  <alias><family>sans-serif</family><prefer><family>Liberation Sans</family><family>Noto Sans CJK SC</family></prefer></alias>' \
         '  <alias><family>serif</family><prefer><family>Liberation Serif</family><family>Noto Serif CJK SC</family></prefer></alias>' \

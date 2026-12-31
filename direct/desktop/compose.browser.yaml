@@ -24,6 +24,7 @@ services:
       XDG_SESSION_TYPE: wayland
       XDG_RUNTIME_DIR: /run/desktop
       WAYLAND_DISPLAY: /display/wslg-runtime/wayland-0
+      XCURSOR_SIZE: '32'
       PULSE_SERVER: unix:/display/pulse-native
       HTTP_PROXY: ''
       HTTPS_PROXY: ''
