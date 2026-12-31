@@ -25,9 +25,10 @@ English | [简体中文](README.zh-CN.md)
 
 ## Features
 
-- **Fail-closed single-exit routing** — Default `OUTPUT DROP` firewall, cgroup-scoped gateway exception, IPv6 disabled, and RFC1918/LAN egress blocked. Supports **Direct** and **Upstream Proxy (Mihomo)** modes with `MATCH,REJECT`, `dns.enable: false`, host-resolved IPv4 endpoints, and 3-node automatic failover (`max-failed-times: 2`).
+- **Fail-closed single-exit routing** — Default `OUTPUT DROP` firewall, cgroup-scoped gateway exception, IPv6 disabled, and RFC1918/LAN egress blocked. Supports **Direct** and **Upstream Proxy ([Mihomo](https://github.com/MetaCubeX/mihomo))** modes with `MATCH,REJECT`, `dns.enable: false`, host-resolved IPv4 endpoints, built-in subscription & node latency picker, and 3-node automatic failover (`max-failed-times: 2`).
+- **[T3 Code](https://github.com/pingdotgg/t3code) hybrid multi-agent bridge** — Run **Codex** and **OpenCode** natively on Windows while routing **only Claude Code** through the fail-closed Docker Tailscale exit inside the **same T3 Code thread** for seamless mid-thread model switching, with zero Linux GUI required.
 - **Shared persistent workspace & audio** — Direct and Upstream Proxy mount the same persistent volumes (Claude sessions, browser profile, workspace) guarded by a `flock` mutex, with WSLg PulseAudio speaker + microphone passthrough (`/mnt/wslg/PulseServer`) and your host folder mapped at `/export`.
-- **Kernel-enforced GUI privilege boundary** — GUI apps (Claude, Firefox) run under `setpriv --no-new-privs`, blocking setuid escalation at the kernel level while keeping password-gated `sudo` available in container terminals.
+- **Kernel-enforced GUI privilege boundary** — GUI apps (Claude Desktop, Firefox) run under `setpriv --no-new-privs`, blocking setuid escalation at the kernel level while keeping password-gated `sudo` available in container terminals.
 
 ---
 

@@ -25,9 +25,10 @@
 
 ## 核心特性
 
-- **单出口零泄露路由** — 网关默认 `OUTPUT DROP`、cgroup 级白名单、禁 IPv6、阻断内网/RFC1918 出站。支持 **Direct（直连）** 与 **Upstream Proxy（Mihomo 上游代理）** 双模式：`MATCH,REJECT`、容器内 `dns.enable: false`、宿主机预解析 IPv4，以及 3 节点自动故障转移（`max-failed-times: 2`）。
+- **单出口零泄露路由** — 网关默认 `OUTPUT DROP`、cgroup 级白名单、禁 IPv6、阻断内网/RFC1918 出站。支持 **Direct（直连）** 与 **Upstream Proxy（[Mihomo](https://github.com/MetaCubeX/mihomo) 上游代理）** 双模式：`MATCH,REJECT`、容器内 `dns.enable: false`、宿主机预解析 IPv4、内置订阅下载与测速选节点，以及 3 节点自动故障转移（`max-failed-times: 2`）。
+- **[T3 Code](https://github.com/pingdotgg/t3code) 混合多 Agent 桥接** — 让 **Codex** 和 **OpenCode** 继续跑在 Windows 本地网络，**仅将 Claude Code 隔离进 Docker 单出口容器**，却能在 **T3 Code 同一条对话内无缝切换模型**，且无需打开 Linux GUI。
 - **双模式共享持久化工作区与音频直通** — Direct 与 Proxy 共用同一套持久化数据卷（会话、浏览器配置、工作区）并由 `flock` 互斥锁保护，内置 WSLg PulseAudio 扬声器与麦克风直通（`/mnt/wslg/PulseServer`），宿主机项目目录映射到 `/export`。
-- **内核级 GUI 权限隔离** — GUI 应用（Claude、Firefox）均以 `setpriv --no-new-privs` 运行，在内核层阻断任何提权，同时在容器终端内保留密码保护的 `sudo`。
+- **内核级 GUI 权限隔离** — GUI 应用（Claude Desktop、Firefox）均以 `setpriv --no-new-privs` 运行，在内核层阻断任何提权，同时在容器终端内保留密码保护的 `sudo`。
 
 ---
 
