@@ -67,9 +67,19 @@ def get_host_export_dir() -> pathlib.Path:
 
 
 def map_host_path_to_container(host_path: str | pathlib.Path, export_root: pathlib.Path) -> str | None:
-    """Map a Windows path under export_root to /export/... (returns None if outside export_root)."""
+    """Map a Windows path under export_root to /export/... (returns None if outside or not a path)."""
+    if isinstance(host_path, str):
+        s = host_path.strip()
+        if not s or s.startswith("{") or s.startswith("["):
+            return None
+        p = pathlib.Path(s)
+        # Never turn non-existent relative strings (like inline JSON or flags) into /export/...
+        if not p.is_absolute() and not p.exists():
+            return None
+    else:
+        p = host_path
     try:
-        target = pathlib.Path(host_path).resolve()
+        target = p.resolve()
         rel = target.relative_to(export_root)
     except Exception:
         return None

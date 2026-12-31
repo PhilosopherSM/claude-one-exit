@@ -158,6 +158,8 @@ class TestT3ClaudeBridge(unittest.TestCase):
             self.assertEqual(bridge.map_host_path_to_container(root, root), "/export")
             self.assertEqual(bridge.map_host_path_to_container(sub, root), "/export/my-proj/src")
             self.assertIsNone(bridge.map_host_path_to_container(root.parent, root))
+            # Inline JSON strings (e.g. --settings '{"showThinkingSummaries":true}') must never be treated as paths
+            self.assertIsNone(bridge.map_host_path_to_container('{"showThinkingSummaries":true}', root))
 
 
 class TestProfileAndScripts(unittest.TestCase):
