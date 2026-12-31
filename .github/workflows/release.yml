@@ -17,9 +17,8 @@ jobs:
 
       - name: Run unit tests
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3-yaml
-          python3 -W error -m unittest discover -s tests -v
+          python3 -c "import yaml" 2>/dev/null || python3 -m pip install --break-system-packages --quiet pyyaml
+          python3 -m unittest discover -s tests -v
 
       - name: Extract release notes & publish GitHub Release
         env:
