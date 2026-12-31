@@ -311,7 +311,7 @@ class OneExitStatusWindow(Gtk.Window):
                 self.ui_scale = max(0.85, min(1.8, float(SCALE_FILE.read_text(encoding="utf-8").strip())))
             except ValueError:
                 self.ui_scale = 1.0
-        self.set_default_size(round(500 * self.ui_scale), round(295 * self.ui_scale))
+        self.set_default_size(round(500 * self.ui_scale), round(340 * self.ui_scale))
         self.set_resizable(True)
         self.set_position(Gtk.WindowPosition.CENTER)
 
@@ -323,19 +323,8 @@ class OneExitStatusWindow(Gtk.Window):
 
         hb = Gtk.HeaderBar()
         hb.set_show_close_button(True)
-
-        # Centered segmented view switcher: [ Status | Nodes ]
-        nav_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
-        nav_box.set_homogeneous(True)
-        nav_box.get_style_context().add_class("nav-seg")
-        self.btn_tab_status = Gtk.Button(label="Status")
-        self.btn_tab_status.connect("clicked", lambda _: self.switch_tab("status"))
-        nav_box.pack_start(self.btn_tab_status, True, True, 0)
-
-        self.btn_tab_nodes = Gtk.Button(label="Nodes")
-        self.btn_tab_nodes.connect("clicked", lambda _: self.switch_tab("nodes"))
-        nav_box.pack_start(self.btn_tab_nodes, True, True, 0)
-        hb.set_custom_title(nav_box)
+        hb.set_title("One Exit")
+        hb.set_subtitle("Network Status & Mode Control")
 
         btn_zoom_out = Gtk.Button.new_from_icon_name("zoom-out-symbolic", Gtk.IconSize.BUTTON)
         btn_zoom_out.get_style_context().add_class("icon-btn")
@@ -372,15 +361,9 @@ class OneExitStatusWindow(Gtk.Window):
         self._apply_theme()
         self.connect("key-press-event", self.on_key_press)
 
-        self.stack = Gtk.Stack()
-        self.stack.set_transition_type(Gtk.StackTransitionType.NONE)
-        self.stack.set_vhomogeneous(False)
-        self.stack.set_hhomogeneous(False)
-        self.add(self.stack)
-
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
         root.set_border_width(16)
-        self.stack.add_named(root, "status")
+        self.add(root)
 
         # Status Card (4 clean, self-explanatory rows)
         card = Gtk.Grid(column_spacing=16, row_spacing=12)
@@ -429,7 +412,24 @@ class OneExitStatusWindow(Gtk.Window):
         card.attach(k_pr, 0, 2, 1, 1)
         card.attach(pr_box, 1, 2, 1, 1)
 
-        # Row 3: Shared Export Folder (host folder <-> /export inside container)
+        # Row 3: Subscription & Proxy Nodes (config group)
+        k_sub = Gtk.Label(label="Subscription:", xalign=0)
+        k_sub.get_style_context().add_class("row-key")
+        sub_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.val_sub = Gtk.Label(label=self._display_subscription_summary(), xalign=0)
+        self.val_sub.get_style_context().add_class("row-val")
+        self.val_sub.set_ellipsize(3)
+        self.val_sub.set_hexpand(True)
+        sub_box.pack_start(self.val_sub, True, True, 0)
+        btn_manage_sub = Gtk.Button(label="Manage")
+        btn_manage_sub.set_tooltip_text("Import subscription URL or YAML and select relay nodes")
+        btn_manage_sub.get_style_context().add_class("pill-btn")
+        btn_manage_sub.connect("clicked", self.on_configure_upstream)
+        sub_box.pack_end(btn_manage_sub, False, False, 0)
+        card.attach(k_sub, 0, 3, 1, 1)
+        card.attach(sub_box, 1, 3, 1, 1)
+
+        # Row 4: Shared Export Folder (host folder <-> /export inside container)
         k_exp = Gtk.Label(label="Export Folder:", xalign=0)
         k_exp.get_style_context().add_class("row-key")
         exp_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
@@ -451,8 +451,8 @@ class OneExitStatusWindow(Gtk.Window):
         btn_chg_exp.get_style_context().add_class("pill-btn")
         btn_chg_exp.connect("clicked", self.on_change_export)
         exp_box.pack_start(btn_chg_exp, False, False, 0)
-        card.attach(k_exp, 0, 3, 1, 1)
-        card.attach(exp_box, 1, 3, 1, 1)
+        card.attach(k_exp, 0, 4, 1, 1)
+        card.attach(exp_box, 1, 4, 1, 1)
 
         # Mode Segmented Selector (left) + Lifecycle Controls (right)
         controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
@@ -489,43 +489,19 @@ class OneExitStatusWindow(Gtk.Window):
         self.toast.get_style_context().add_class("toast-label")
         root.pack_start(self.toast, False, False, 0)
 
-        # Embedded Nodes tab (lazy-populated on first open)
-        if str(SCRIPT_DIR) not in sys.path:
-            sys.path.insert(0, str(SCRIPT_DIR))
-        from upstream_dialog import NodesPanel
-
-        nodes_wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        nodes_wrap.set_border_width(16)
-        self.nodes_panel = NodesPanel(self, WORKBENCH_ROOT, CONFIG_DIR, self._on_upstream_applied)
-        nodes_wrap.pack_start(self.nodes_panel, True, True, 0)
-        self.stack.add_named(nodes_wrap, "nodes")
-
-        self.current_tab = "status"
-        self._update_nav_styles()
-
         self.active_mode: str | None = None
         self._busy = False
         self.refresh_status()
         GLib.timeout_add_seconds(6, self._periodic_refresh)
 
-    def _update_nav_styles(self) -> None:
-        for btn, name in ((self.btn_tab_status, "status"), (self.btn_tab_nodes, "nodes")):
-            sc = btn.get_style_context()
-            sc.remove_class("nav-btn")
-            sc.remove_class("nav-btn-active")
-            sc.add_class("nav-btn-active" if self.current_tab == name else "nav-btn")
-
-    def switch_tab(self, tab: str) -> None:
-        if tab == self.current_tab:
-            return
-        self.current_tab = tab
-        self._update_nav_styles()
-        self.stack.set_visible_child_name(tab)
-        if tab == "nodes":
-            self.nodes_panel.ensure_loaded()
-            self.resize(round(580 * self.ui_scale), round(450 * self.ui_scale))
-        else:
-            self.resize(round(500 * self.ui_scale), round(295 * self.ui_scale))
+    def _display_subscription_summary(self) -> str:
+        env = _read_proxy_env()
+        eps = [e for e in env.get("UPSTREAM_ENDPOINTS", "").split(",") if e.strip()]
+        if eps:
+            return f"Configured ({len(eps)} failover nodes)"
+        if env.get("UPSTREAM_IP"):
+            return "Configured (1 node)"
+        return "Not configured"
 
     def _apply_theme(self) -> None:
         settings = Gtk.Settings.get_default()
@@ -762,10 +738,16 @@ class OneExitStatusWindow(Gtk.Window):
         lbl.set_text(text)
 
     def on_configure_upstream(self, _btn: Gtk.Button | None = None) -> None:
-        self.switch_tab("nodes")
+        if str(SCRIPT_DIR) not in sys.path:
+            sys.path.insert(0, str(SCRIPT_DIR))
+        from upstream_dialog import UpstreamDialog
+
+        dlg = UpstreamDialog(self, WORKBENCH_ROOT, CONFIG_DIR, self._on_upstream_applied)
+        dlg.run()
+        dlg.destroy()
 
     def _on_upstream_applied(self, pool: list[dict]) -> None:
-        self.switch_tab("status")
+        self.val_sub.set_text(self._display_subscription_summary())
         names = ", ".join(item.get("_orig_name", item.get("name", "")) for item in pool[:3])
         if get_any_stack_running() != "proxy":
             self.toast.set_text(f"Upstream updated ({len(pool)} nodes: {names}). Click Start to apply.")
@@ -856,6 +838,8 @@ class OneExitStatusWindow(Gtk.Window):
         m_ok = health.get("mihomo_ok")
         m_text = str(health["mihomo_text"])
         up_ep = str(health.get("upstream") or "")
+        self.val_sub.set_text(self._display_subscription_summary())
+
         if eff_mode != "proxy":
             self._set_val(self.val_relay, "Off (Direct)", None, muted=True)
         else:
