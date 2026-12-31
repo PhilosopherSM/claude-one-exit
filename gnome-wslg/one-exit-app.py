@@ -349,8 +349,15 @@ class OneExitStatusWindow(Gtk.Window):
             Gtk.IconSize.BUTTON,
         )
         self.theme_btn.get_style_context().add_class("icon-btn")
+        self.theme_btn.set_tooltip_text("Toggle Light / Dark theme")
         self.theme_btn.connect("clicked", self.on_toggle_theme)
         hb.pack_end(self.theme_btn)
+
+        self.btn_nodes = Gtk.Button(label="Nodes")
+        self.btn_nodes.get_style_context().add_class("pill-btn")
+        self.btn_nodes.set_tooltip_text("Manage subscription & select proxy relay nodes")
+        self.btn_nodes.connect("clicked", self.on_configure_upstream)
+        hb.pack_end(self.btn_nodes)
         self.set_titlebar(hb)
 
         self._apply_theme()
@@ -390,7 +397,7 @@ class OneExitStatusWindow(Gtk.Window):
         card.attach(k_ts, 0, 1, 1, 1)
         card.attach(ts_box, 1, 1, 1, 1)
 
-        # Row 2: Proxy Relay (Mihomo + Subscription / Node selector)
+        # Row 2: Proxy Relay (Mihomo status + aligned eye toggle)
         k_pr = Gtk.Label(label="Proxy Relay:", xalign=0)
         k_pr.get_style_context().add_class("row-key")
         pr_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
@@ -399,11 +406,6 @@ class OneExitStatusWindow(Gtk.Window):
         self.val_relay.set_ellipsize(3)
         self.val_relay.set_hexpand(True)
         pr_box.pack_start(self.val_relay, True, True, 0)
-        self.btn_nodes = Gtk.Button(label="Nodes")
-        self.btn_nodes.set_tooltip_text("Manage subscription & select Mihomo relay nodes")
-        self.btn_nodes.get_style_context().add_class("pill-btn")
-        self.btn_nodes.connect("clicked", self.on_configure_upstream)
-        pr_box.pack_end(self.btn_nodes, False, False, 0)
         self.btn_eye_upstream = Gtk.Button.new_from_icon_name("view-conceal-symbolic", Gtk.IconSize.BUTTON)
         self.btn_eye_upstream.set_tooltip_text("Show relay server IP")
         self.btn_eye_upstream.get_style_context().add_class("inline-btn")
