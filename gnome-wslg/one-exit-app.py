@@ -343,6 +343,14 @@ class OneExitStatusWindow(Gtk.Window):
         btn_zoom_in.connect("clicked", lambda _: self.adjust_scale(0.15))
         hb.pack_start(btn_zoom_in)
 
+        self._dashboard_bin = self._find_wslg_dashboard()
+        if self._dashboard_bin:
+            btn_dash = Gtk.Button.new_from_icon_name("view-grid-symbolic", Gtk.IconSize.BUTTON)
+            btn_dash.get_style_context().add_class("icon-btn")
+            btn_dash.set_tooltip_text("Open WSLg Dashboard")
+            btn_dash.connect("clicked", lambda _: self.on_open_dashboard())
+            hb.pack_start(btn_dash)
+
         self.reveal_exit = False
         self.reveal_upstream = False
         self._last_status: tuple[str | None, str | None, str, dict[str, str | bool | None]] | None = None
@@ -352,6 +360,10 @@ class OneExitStatusWindow(Gtk.Window):
         menu_btn.get_style_context().add_class("icon-btn")
         menu_btn.set_tooltip_text("Menu & Information")
         app_menu = Gtk.Menu()
+        if self._dashboard_bin:
+            mi_dash = Gtk.MenuItem(label="Open WSLg Dashboard")
+            mi_dash.connect("activate", lambda _: self.on_open_dashboard())
+            app_menu.append(mi_dash)
         mi_sub = Gtk.MenuItem(label="Subscription & Nodes...")
         mi_sub.connect("activate", lambda _: self.on_configure_upstream())
         app_menu.append(mi_sub)
@@ -632,6 +644,28 @@ class OneExitStatusWindow(Gtk.Window):
             GLib.idle_add(finish)
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _find_wslg_dashboard(self) -> str | None:
+        for candidate in (
+            shutil.which("wslg-dashboard"),
+            str(pathlib.Path.home() / ".local" / "bin" / "wslg-dashboard"),
+            "/usr/local/bin/wslg-dashboard",
+            "/usr/bin/wslg-dashboard",
+        ):
+            if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return candidate
+        return None
+
+    def on_open_dashboard(self) -> None:
+        dash = self._dashboard_bin or self._find_wslg_dashboard()
+        if not dash:
+            self.toast.set_text("WSLg Dashboard is not installed.")
+            return
+        try:
+            subprocess.Popen([dash], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            self.toast.set_text("Opened WSLg Dashboard.")
+        except Exception as exc:
+            self.toast.set_text(f"Failed to open WSLg Dashboard: {exc}")
 
     def _open_url(self, url: str) -> None:
         cmd_exe = "/mnt/c/Windows/System32/cmd.exe"
