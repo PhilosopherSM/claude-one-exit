@@ -355,11 +355,8 @@ class OneExitStatusWindow(Gtk.Window):
         mi_sub = Gtk.MenuItem(label="Subscription & Nodes...")
         mi_sub.connect("activate", lambda _: self.on_configure_upstream())
         app_menu.append(mi_sub)
-        mi_t3 = Gtk.MenuItem(label="Copy / Build T3 Code Bridge")
-        mi_t3.connect("activate", lambda _: self.on_t3_bridge_action(self.btn_t3_action))
-        app_menu.append(mi_t3)
         app_menu.append(Gtk.SeparatorMenuItem())
-        mi_about = Gtk.MenuItem(label="About & Information")
+        mi_about = Gtk.MenuItem(label="About One Exit")
         mi_about.connect("activate", lambda _: self.on_show_about())
         app_menu.append(mi_about)
         app_menu.show_all()
@@ -654,7 +651,7 @@ class OneExitStatusWindow(Gtk.Window):
             return
 
         win = Gtk.Window(title="About One Exit")
-        win.set_default_size(round(440 * self.ui_scale), 1)
+        win.set_default_size(round(470 * self.ui_scale), 1)
         win.set_resizable(False)
         win.set_position(Gtk.WindowPosition.CENTER)
 
@@ -671,39 +668,65 @@ class OneExitStatusWindow(Gtk.Window):
         outer.pack_start(title, False, False, 0)
 
         desc = Gtk.Label(
-            label="Fail-closed single-exit WSLg + Docker workbench for Claude, Firefox, and Linux CLI/GUI tools.",
+            label=(
+                "Isolated WSLg + Docker GUI workbench on Windows with zero-leak single-exit routing "
+                "(Tailscale + optional Mihomo upstream proxy). Built for Claude Desktop/Code, ready for any Linux app."
+            ),
             xalign=0,
         )
         desc.set_line_wrap(True)
-        desc.set_max_width_chars(46)
+        desc.set_max_width_chars(52)
         desc.get_style_context().add_class("toast-label")
         outer.pack_start(desc, False, False, 0)
 
-        grid = Gtk.Grid(column_spacing=16, row_spacing=8)
-        grid.get_style_context().add_class("status-card")
-        info_rows = [
+        # Card 1: Project metadata
+        proj_grid = Gtk.Grid(column_spacing=16, row_spacing=8)
+        proj_grid.get_style_context().add_class("status-card")
+        proj_rows = [
             ("License:", "MITNC-1.1", None),
             ("GitHub:", "PhilosopherSM/claude-one-exit", "https://github.com/PhilosopherSM/claude-one-exit"),
-            ("T3 Code:", "pingdotgg/t3code", "https://github.com/pingdotgg/t3code"),
-            ("Mihomo:", "MetaCubeX/mihomo", "https://github.com/MetaCubeX/mihomo"),
-            ("WSLg Dashboard:", "PhilosopherSM/wslg-dashboard", "https://github.com/PhilosopherSM/wslg-dashboard"),
         ]
-        for idx, (k_txt, v_txt, url) in enumerate(info_rows):
+        for idx, (k_txt, v_txt, url) in enumerate(proj_rows):
             k = Gtk.Label(label=k_txt, xalign=0)
             k.get_style_context().add_class("row-key")
-            grid.attach(k, 0, idx, 1, 1)
+            proj_grid.attach(k, 0, idx, 1, 1)
             if url:
                 btn = Gtk.Button(label=v_txt)
                 btn.set_halign(Gtk.Align.START)
                 btn.set_tooltip_text(url)
                 btn.get_style_context().add_class("link-btn")
                 btn.connect("clicked", lambda _b, u=url: self._open_url(u))
-                grid.attach(btn, 1, idx, 1, 1)
+                proj_grid.attach(btn, 1, idx, 1, 1)
             else:
                 v = Gtk.Label(label=v_txt, xalign=0)
                 v.get_style_context().add_class("row-val")
-                grid.attach(v, 1, idx, 1, 1)
-        outer.pack_start(grid, False, False, 0)
+                proj_grid.attach(v, 1, idx, 1, 1)
+        outer.pack_start(proj_grid, False, False, 0)
+
+        # Card 2: Acknowledgements & Related Projects
+        ack_hdr = Gtk.Label(label="Acknowledgements & Related Projects", xalign=0)
+        ack_hdr.get_style_context().add_class("row-key")
+        outer.pack_start(ack_hdr, False, False, 0)
+
+        ack_grid = Gtk.Grid(column_spacing=14, row_spacing=8)
+        ack_grid.get_style_context().add_class("status-card")
+        ack_rows = [
+            ("T3 Code", "Multi-agent coding client", "https://github.com/pingdotgg/t3code"),
+            ("Mihomo", "Upstream proxy core", "https://github.com/MetaCubeX/mihomo"),
+            ("Tailscale", "Single-exit mesh VPN", "https://github.com/tailscale/tailscale"),
+            ("WSLg Dashboard", "Companion GUI launcher", "https://github.com/PhilosopherSM/wslg-dashboard"),
+        ]
+        for idx, (name, role, url) in enumerate(ack_rows):
+            btn = Gtk.Button(label=name)
+            btn.set_halign(Gtk.Align.START)
+            btn.set_tooltip_text(url)
+            btn.get_style_context().add_class("link-btn")
+            btn.connect("clicked", lambda _b, u=url: self._open_url(u))
+            lbl_role = Gtk.Label(label=role, xalign=0)
+            lbl_role.get_style_context().add_class("muted-val")
+            ack_grid.attach(btn, 0, idx, 1, 1)
+            ack_grid.attach(lbl_role, 1, idx, 1, 1)
+        outer.pack_start(ack_grid, False, False, 0)
 
         win.add(outer)
         win.connect("destroy", lambda _: setattr(self, "_about_win", None))
