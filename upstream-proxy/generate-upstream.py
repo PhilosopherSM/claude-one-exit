@@ -48,6 +48,7 @@ TCP_PROTOCOLS = frozenset({
 })
 TLS_SNI_PROTOCOLS = frozenset({"trojan", "vless", "vmess", "anytls"})
 UNSAFE_KEYS = frozenset({"dialer-proxy", "interface-name", "routing-mark"})
+INFO_NODE_KEYWORDS = ("更新订阅", "剩余流量", "套餐到期", "过期时间", "官网", "熊云.boo")
 
 
 def resolve_ipv4(host: str) -> str:
@@ -92,6 +93,9 @@ def fetch_subscription(url: str, dest_path: pathlib.Path, timeout: float = 20.0)
 
 
 def _is_tcp_compatible(node: dict[str, Any]) -> bool:
+    name = str(node.get("name", ""))
+    if any(kw in name for kw in INFO_NODE_KEYWORDS):
+        return False
     node_type = str(node.get("type", "")).lower()
     if node_type not in TCP_PROTOCOLS:
         return False

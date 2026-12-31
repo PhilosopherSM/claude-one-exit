@@ -103,7 +103,8 @@ class NodesPanel(Gtk.Box):
         # 1. Subscription source bar
         src_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self.entry_source = Gtk.Entry()
-        self.entry_source.set_placeholder_text("Subscription URL (https://...) or local Clash/Mihomo YAML")
+        self.entry_source.set_width_chars(24)
+        self.entry_source.set_placeholder_text("Subscription URL (https://...) or local YAML")
         self.entry_source.set_hexpand(True)
         self._initial_src = saved.get("source", "")
         if not self._initial_src and (self.upstream_dir / "subscription.local.yaml").is_file():
@@ -141,6 +142,7 @@ class NodesPanel(Gtk.Box):
         bar.pack_start(self.radio_manual, False, False, 0)
 
         self.search_entry = Gtk.SearchEntry()
+        self.search_entry.set_width_chars(12)
         self.search_entry.set_placeholder_text("Filter...")
         self.search_entry.connect("search-changed", lambda _: self._rebuild_list())
         bar.pack_start(self.search_entry, True, True, 0)
@@ -178,17 +180,23 @@ class NodesPanel(Gtk.Box):
         self.pack_start(footer, False, False, 0)
 
     def ensure_loaded(self) -> None:
-        """Lazy-load cached local subscription the first time the Nodes tab is opened."""
+        """Lazy-load cached local subscription (or active provider fallback) on open."""
         if self._initialized:
             return
         self._initialized = True
         cached = self.upstream_dir / "subscription.local.yaml"
         if cached.is_file():
             self._load_local_async(cached)
-        elif self._initial_src and not (self._initial_src.startswith("http://") or self._initial_src.startswith("https://")):
+            return
+        if self._initial_src and not (self._initial_src.startswith("http://") or self._initial_src.startswith("https://")):
             p = pathlib.Path(_normalize_source_path(self._initial_src))
             if p.is_file():
                 self._load_local_async(p)
+                return
+        # Fallback: show currently active failover nodes so the list is never blank
+        active_provider = self.upstream_dir / "generated-provider.local.yaml"
+        if active_provider.is_file():
+            self._load_local_async(active_provider)
 
     def _load_saved_prefs(self) -> dict[str, Any]:
         if self.sub_cfg_file.is_file():
@@ -471,7 +479,8 @@ class UpstreamDialog(Gtk.Dialog):
         on_applied: Callable[[list[dict[str, Any]]], None],
     ) -> None:
         super().__init__(title="Upstream Subscription & Nodes", transient_for=parent, modal=True)
-        self.set_default_size(640, 500)
+        scale = getattr(parent, "ui_scale", 1.0)
+        self.set_default_size(round(680 * scale), round(480 * scale))
         self.set_resizable(True)
         box = self.get_content_area()
         box.set_border_width(16)
