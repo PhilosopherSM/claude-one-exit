@@ -204,6 +204,8 @@ def main(argv: list[str] | None = None) -> int:
         "-e",
         "LOGNAME=node",
         "-e",
+        "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/desktop/session-bus",
+        "-e",
         "TERM=dumb",
         "-w",
         container_cwd,
