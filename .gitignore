@@ -12,3 +12,4 @@ workbench.local.toml
 *.log
 .claude/
 __pycache__/
+dist/

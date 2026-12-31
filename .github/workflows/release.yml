@@ -1,35 +1,148 @@
-name: Create GitHub Release
+name: Release .deb & Publish APT Repo
 
 on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Package version (e.g. 0.2.1)"
+        required: false
+        default: "0.2.1"
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages-apt-release"
+  cancel-in-progress: false
 
 jobs:
-  release:
+  build-and-release:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Install packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            python3-gi gir1.2-gdkpixbuf-2.0 librsvg2-common dpkg-dev apt-utils gnupg
+
+      - name: Resolve version
+        id: ver
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            VER="${GITHUB_REF_NAME#v}"
+          else
+            VER="${{ inputs.version }}"
+          fi
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VER}" >> "$GITHUB_OUTPUT"
+
+      - name: Build .deb package
+        run: |
+          chmod +x scripts/build-deb.sh
+          ./scripts/build-deb.sh "${{ steps.ver.outputs.version }}"
+          cp dist/claude-one-exit.deb "dist/claude-one-exit_${{ steps.ver.outputs.version }}_all.deb"
+          dpkg-deb --info dist/claude-one-exit.deb
+
       - name: Extract release notes & publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
+          TAG="${{ steps.ver.outputs.tag }}"
+          VER="${{ steps.ver.outputs.version }}"
           NOTES_FILE="$(mktemp)"
           python3 - "$TAG" "$NOTES_FILE" << 'PYEOF'
           import pathlib, re, sys
           tag, out_path = sys.argv[1], pathlib.Path(sys.argv[2])
-          text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8") if pathlib.Path("CHANGELOG.md").is_file() else ""
           m = re.search(rf"(?ms)^## {re.escape(tag)}\b.*?(?=^## |\Z)", text)
           out_path.write_text((m.group(0).strip() if m else f"Release {tag}") + "\n", encoding="utf-8")
           PYEOF
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" --title "Claude One Exit ${TAG}" --notes-file "$NOTES_FILE"
+            gh release upload "$TAG" dist/claude-one-exit.deb "dist/claude-one-exit_${VER}_all.deb" --clobber
           else
-            gh release create "$TAG" --title "Claude One Exit ${TAG}" --notes-file "$NOTES_FILE"
+            gh release create "$TAG" dist/claude-one-exit.deb "dist/claude-one-exit_${VER}_all.deb" \
+              --title "Claude One Exit ${TAG}" \
+              --notes-file "$NOTES_FILE"
           fi
+
+      - name: Build APT repository tree
+        env:
+          APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+        run: |
+          VER="${{ steps.ver.outputs.version }}"
+          SITE="_apt_site"
+          mkdir -p "$SITE/pool/main/c/claude-one-exit" "$SITE/dists/stable/main/binary-all"
+          cp "dist/claude-one-exit_${VER}_all.deb" "$SITE/pool/main/c/claude-one-exit/"
+
+          (
+            cd "$SITE"
+            dpkg-scanpackages --arch all pool/ > dists/stable/main/binary-all/Packages
+            gzip -9c dists/stable/main/binary-all/Packages > dists/stable/main/binary-all/Packages.gz
+
+            apt-ftparchive \
+              -o APT::FTPArchive::Release::Origin="Claude One Exit" \
+              -o APT::FTPArchive::Release::Label="Claude One Exit" \
+              -o APT::FTPArchive::Release::Suite="stable" \
+              -o APT::FTPArchive::Release::Codename="stable" \
+              -o APT::FTPArchive::Release::Architectures="all" \
+              -o APT::FTPArchive::Release::Components="main" \
+              release dists/stable > dists/stable/Release
+
+            if [[ -n "${APT_GPG_PRIVATE_KEY:-}" ]]; then
+              printf '%s\n' "$APT_GPG_PRIVATE_KEY" | gpg --batch --import
+              KEY_ID="$(gpg --list-secret-keys --with-colons | awk -F: '$1=="sec"{print $5; exit}')"
+              gpg --batch --yes --armor --export "$KEY_ID" > public.gpg
+              gpg --batch --yes --digest-algo SHA256 -abs -u "$KEY_ID" -o dists/stable/Release.gpg dists/stable/Release
+              gpg --batch --yes --digest-algo SHA256 --clearsign -u "$KEY_ID" -o dists/stable/InRelease dists/stable/Release
+            fi
+          )
+
+          cat > "$SITE/index.html" << 'HTML'
+          <!doctype html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8"/>
+            <title>Claude One Exit APT Repository</title>
+            <style>
+              body { font-family: system-ui, -apple-system, sans-serif; max-width: 720px; margin: 48px auto; padding: 0 20px; color: #0f172a; line-height: 1.6; }
+              pre { background: #0f172a; color: #e2e8f0; padding: 16px; border-radius: 10px; overflow-x: auto; }
+              a { color: #2563eb; }
+            </style>
+          </head>
+          <body>
+            <h1>Claude One Exit APT Repository</h1>
+            <p>Install and keep <strong>Claude One Exit</strong> up to date via APT on Ubuntu / WSLg:</p>
+            <pre>echo "deb [trusted=yes] https://philosophersm.github.io/claude-one-exit stable main" | sudo tee /etc/apt/sources.list.d/claude-one-exit.list
+          sudo apt update &amp;&amp; sudo apt install -y claude-one-exit</pre>
+            <p>Project homepage: <a href="https://github.com/PhilosopherSM/claude-one-exit">github.com/PhilosopherSM/claude-one-exit</a></p>
+          </body>
+          </html>
+          HTML
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _apt_site
+
+  deploy-pages:
+    needs: build-and-release
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy APT repo to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

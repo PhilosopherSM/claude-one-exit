@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.1 (2026-12-31)
+
+### Highlights
+- **Debian/Ubuntu `.deb` Packaging & APT Repository**: Added `scripts/build-deb.sh` and automated GitHub Actions APT publishing (`.github/workflows/release.yml`) so users can install and update `claude-one-exit` directly via `apt` (`one-exit` + `claude-one-exit-setup` commands, desktop entry, and 256×256 WSLg icon).
+- **Release Assets**: Every `v*` GitHub Release now includes downloadable `claude-one-exit.deb` and `claude-one-exit_<version>_all.deb` packages alongside full release notes.
+
 ## v0.2.0 (2026-12-31)
 
 ### Highlights

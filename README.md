@@ -38,6 +38,13 @@ English | [简体中文](README.zh-CN.md)
 - Windows 11 with **WSL2 Ubuntu (WSLg)** and **Docker Desktop** (enable Ubuntu under *Settings → Resources → WSL integration*).
 - A **Tailscale account** and one remote device (VPS, Apple TV, or home server) acting as your Exit Node.
 
+### Install via APT *(Recommended, in Ubuntu WSL)*
+```bash
+echo "deb [trusted=yes] https://philosophersm.github.io/claude-one-exit stable main" | sudo tee /etc/apt/sources.list.d/claude-one-exit.list
+sudo apt update && sudo apt install -y claude-one-exit
+```
+*(Or download `claude-one-exit.deb` from [Releases](https://github.com/PhilosopherSM/claude-one-exit/releases), or `git clone` this repository directly.)*
+
 ### Step 1: Prepare Your Tailscale Exit Node
 1. On your exit machine, advertise it as an exit node:
    ```bash

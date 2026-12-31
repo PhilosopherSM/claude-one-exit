@@ -38,6 +38,13 @@
 - Windows 11 + **WSL2 Ubuntu（WSLg）** + **Docker Desktop**（在 *Settings → Resources → WSL integration* 开启 Ubuntu）。
 - 一个 **Tailscale 账号**，以及一台可用作出口节点的远端设备（VPS / Apple TV / 家庭服务器）。
 
+### 通过 APT 安装 *（推荐，在 Ubuntu WSL 终端执行）*
+```bash
+echo "deb [trusted=yes] https://philosophersm.github.io/claude-one-exit stable main" | sudo tee /etc/apt/sources.list.d/claude-one-exit.list
+sudo apt update && sudo apt install -y claude-one-exit
+```
+*（也可以从 [Releases](https://github.com/PhilosopherSM/claude-one-exit/releases) 下载 `claude-one-exit.deb`，或直接 `git clone` 本仓库。）*
+
 ### 第 1 步：配置 Tailscale 出口节点
 1. 在你的远端出口设备上开启出口节点广播：
    ```bash
