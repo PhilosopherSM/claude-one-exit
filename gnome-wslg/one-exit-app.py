@@ -100,6 +100,10 @@ headerbar {{ background-image: none; background-color: {hdr}; color: {fg}; borde
 .warn-val {{ color: #ef4444; font-size: {val_px}px; font-weight: 700; }}
 .muted-val {{ color: {sub}; font-size: {key_px}px; font-weight: 500; }}
 .seg-box {{ background-color: {seg_bg}; border: 1px solid {border}; border-radius: 11px; padding: 3px; }}
+.nav-seg {{ background-color: {seg_bg}; border: 1px solid {border}; border-radius: 10px; padding: 2px; }}
+.nav-btn {{ background-image: none; background-color: transparent; color: {sub}; border: 1px solid transparent; border-radius: 8px; padding: 4px 16px; font-size: {key_px}px; font-weight: 600; box-shadow: none; }}
+.nav-btn:hover {{ color: {fg}; background-color: {card_hover}; }}
+.nav-btn-active {{ background-image: none; background-color: {card}; color: {fg}; border: 1px solid {border}; border-radius: 8px; padding: 4px 16px; font-size: {key_px}px; font-weight: 700; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }}
 .mode-btn {{ background-image: none; background-color: transparent; color: {sub}; border: 1px solid transparent; border-radius: 8px; padding: {pad_v - 2}px {pad_h}px; font-size: {key_px}px; font-weight: 600; box-shadow: none; }}
 .mode-btn:hover {{ color: {fg}; background-color: {card_hover}; }}
 .mode-btn:active {{ background-color: {card_active}; }}
@@ -319,8 +323,19 @@ class OneExitStatusWindow(Gtk.Window):
 
         hb = Gtk.HeaderBar()
         hb.set_show_close_button(True)
-        hb.set_title("One Exit")
-        hb.set_subtitle("Network Status & Mode Control")
+
+        # Centered segmented view switcher: [ Status | Nodes ]
+        nav_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        nav_box.set_homogeneous(True)
+        nav_box.get_style_context().add_class("nav-seg")
+        self.btn_tab_status = Gtk.Button(label="Status")
+        self.btn_tab_status.connect("clicked", lambda _: self.switch_tab("status"))
+        nav_box.pack_start(self.btn_tab_status, True, True, 0)
+
+        self.btn_tab_nodes = Gtk.Button(label="Nodes")
+        self.btn_tab_nodes.connect("clicked", lambda _: self.switch_tab("nodes"))
+        nav_box.pack_start(self.btn_tab_nodes, True, True, 0)
+        hb.set_custom_title(nav_box)
 
         btn_zoom_out = Gtk.Button.new_from_icon_name("zoom-out-symbolic", Gtk.IconSize.BUTTON)
         btn_zoom_out.get_style_context().add_class("icon-btn")
@@ -336,7 +351,7 @@ class OneExitStatusWindow(Gtk.Window):
 
         self.reveal_exit = False
         self.reveal_upstream = False
-        self._last_status: tuple[str | None, str | None, str, dict[str, str | bool]] | None = None
+        self._last_status: tuple[str | None, str | None, str, dict[str, str | bool | None]] | None = None
 
         btn_refresh = Gtk.Button.new_from_icon_name("view-refresh-symbolic", Gtk.IconSize.BUTTON)
         btn_refresh.get_style_context().add_class("icon-btn")
@@ -352,20 +367,20 @@ class OneExitStatusWindow(Gtk.Window):
         self.theme_btn.set_tooltip_text("Toggle Light / Dark theme")
         self.theme_btn.connect("clicked", self.on_toggle_theme)
         hb.pack_end(self.theme_btn)
-
-        self.btn_nodes = Gtk.Button(label="Nodes")
-        self.btn_nodes.get_style_context().add_class("pill-btn")
-        self.btn_nodes.set_tooltip_text("Manage subscription & select proxy relay nodes")
-        self.btn_nodes.connect("clicked", self.on_configure_upstream)
-        hb.pack_end(self.btn_nodes)
         self.set_titlebar(hb)
 
         self._apply_theme()
         self.connect("key-press-event", self.on_key_press)
 
+        self.stack = Gtk.Stack()
+        self.stack.set_transition_type(Gtk.StackTransitionType.NONE)
+        self.stack.set_vhomogeneous(False)
+        self.stack.set_hhomogeneous(False)
+        self.add(self.stack)
+
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
         root.set_border_width(16)
-        self.add(root)
+        self.stack.add_named(root, "status")
 
         # Status Card (4 clean, self-explanatory rows)
         card = Gtk.Grid(column_spacing=16, row_spacing=12)
@@ -474,10 +489,43 @@ class OneExitStatusWindow(Gtk.Window):
         self.toast.get_style_context().add_class("toast-label")
         root.pack_start(self.toast, False, False, 0)
 
+        # Embedded Nodes tab (lazy-populated on first open)
+        if str(SCRIPT_DIR) not in sys.path:
+            sys.path.insert(0, str(SCRIPT_DIR))
+        from upstream_dialog import NodesPanel
+
+        nodes_wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        nodes_wrap.set_border_width(16)
+        self.nodes_panel = NodesPanel(self, WORKBENCH_ROOT, CONFIG_DIR, self._on_upstream_applied)
+        nodes_wrap.pack_start(self.nodes_panel, True, True, 0)
+        self.stack.add_named(nodes_wrap, "nodes")
+
+        self.current_tab = "status"
+        self._update_nav_styles()
+
         self.active_mode: str | None = None
         self._busy = False
         self.refresh_status()
         GLib.timeout_add_seconds(6, self._periodic_refresh)
+
+    def _update_nav_styles(self) -> None:
+        for btn, name in ((self.btn_tab_status, "status"), (self.btn_tab_nodes, "nodes")):
+            sc = btn.get_style_context()
+            sc.remove_class("nav-btn")
+            sc.remove_class("nav-btn-active")
+            sc.add_class("nav-btn-active" if self.current_tab == name else "nav-btn")
+
+    def switch_tab(self, tab: str) -> None:
+        if tab == self.current_tab:
+            return
+        self.current_tab = tab
+        self._update_nav_styles()
+        self.stack.set_visible_child_name(tab)
+        if tab == "nodes":
+            self.nodes_panel.ensure_loaded()
+            self.resize(round(580 * self.ui_scale), round(450 * self.ui_scale))
+        else:
+            self.resize(round(500 * self.ui_scale), round(295 * self.ui_scale))
 
     def _apply_theme(self) -> None:
         settings = Gtk.Settings.get_default()
@@ -713,16 +761,11 @@ class OneExitStatusWindow(Gtk.Window):
             sc.add_class("ok-val" if ok is True else ("warn-val" if ok is False else "row-val"))
         lbl.set_text(text)
 
-    def on_configure_upstream(self, _btn: Gtk.Button) -> None:
-        if str(SCRIPT_DIR) not in sys.path:
-            sys.path.insert(0, str(SCRIPT_DIR))
-        from upstream_dialog import UpstreamDialog
-
-        dlg = UpstreamDialog(self, WORKBENCH_ROOT, CONFIG_DIR, self._on_upstream_applied)
-        dlg.run()
-        dlg.destroy()
+    def on_configure_upstream(self, _btn: Gtk.Button | None = None) -> None:
+        self.switch_tab("nodes")
 
     def _on_upstream_applied(self, pool: list[dict]) -> None:
+        self.switch_tab("status")
         names = ", ".join(item.get("_orig_name", item.get("name", "")) for item in pool[:3])
         if get_any_stack_running() != "proxy":
             self.toast.set_text(f"Upstream updated ({len(pool)} nodes: {names}). Click Start to apply.")

@@ -1,4 +1,4 @@
-"""Upstream Subscription & Node Selector dialog for One Exit.
+"""Upstream Subscription & Node Selector panel (and optional Dialog wrapper) for One Exit.
 
 Runs strictly on the WSL host. Downloads Clash/Mihomo YAML subscriptions or reads
 local YAML profiles, probes TCP latency on the host, lets the user pick Auto (fastest 3)
@@ -68,21 +68,18 @@ def _normalize_source_path(raw: str) -> str:
     return os.path.expanduser(raw)
 
 
-class UpstreamDialog(Gtk.Dialog):
-    """Host-side subscription downloader & node selector for One Exit."""
+class NodesPanel(Gtk.Box):
+    """Embeddable host-side subscription downloader & node selector for One Exit."""
 
     def __init__(
         self,
-        parent: Gtk.Window,
+        parent_window: Gtk.Window,
         workbench_root: pathlib.Path,
         config_dir: pathlib.Path,
         on_applied: Callable[[list[dict[str, Any]]], None],
     ) -> None:
-        super().__init__(
-            title="Upstream Subscription & Nodes",
-            transient_for=parent,
-            modal=True,
-        )
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.parent_window = parent_window
         self.workbench_root = workbench_root
         self.upstream_dir = workbench_root / "upstream-proxy"
         self.config_dir = config_dir
@@ -90,58 +87,50 @@ class UpstreamDialog(Gtk.Dialog):
         self.on_applied = on_applied
         self.gen = _load_generator(workbench_root)
 
-        self.set_default_size(640, 520)
-        self.set_resizable(True)
-
         self.candidates: list[dict[str, Any]] = []
         self.latencies: dict[tuple[str, int], int | None] = {}
         self.selected_order: list[str] = []
-        self.mode: str = "auto"  # "auto" | "manual"
+        self.mode: str = "auto"
         self._busy = False
         self._row_checks: dict[str, Gtk.CheckButton] = {}
         self._loaded_profile: pathlib.Path | None = None
+        self._initialized = False
 
         saved = self._load_saved_prefs()
         self.mode = saved.get("mode", "auto") if saved.get("mode") in ("auto", "manual") else "auto"
         self.selected_order = list(saved.get("selected_nodes") or [])[:3]
 
-        box = self.get_content_area()
-        box.set_spacing(12)
-        box.set_border_width(16)
-
         # 1. Subscription source bar
-        src_title = Gtk.Label(label="Subscription URL or Local YAML (Clash / Mihomo)", xalign=0)
-        src_title.get_style_context().add_class("row-key")
-        box.pack_start(src_title, False, False, 0)
-
-        src_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        src_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         self.entry_source = Gtk.Entry()
-        self.entry_source.set_placeholder_text("https://... subscription URL  or  C:\\path\\to\\profile.yaml")
+        self.entry_source.set_placeholder_text("Subscription URL (https://...) or local Clash/Mihomo YAML")
         self.entry_source.set_hexpand(True)
-        initial_src = saved.get("source", "")
-        if not initial_src and (self.upstream_dir / "subscription.local.yaml").is_file():
-            initial_src = str(self.upstream_dir / "subscription.local.yaml")
-        if initial_src:
-            self.entry_source.set_text(initial_src)
+        self._initial_src = saved.get("source", "")
+        if not self._initial_src and (self.upstream_dir / "subscription.local.yaml").is_file():
+            self._initial_src = str(self.upstream_dir / "subscription.local.yaml")
+        if self._initial_src:
+            self.entry_source.set_text(self._initial_src)
         self.entry_source.connect("activate", lambda _: self.on_fetch_clicked(None))
         src_row.pack_start(self.entry_source, True, True, 0)
 
-        self.btn_browse = Gtk.Button(label="Browse...")
+        self.btn_browse = Gtk.Button(label="Browse")
+        self.btn_browse.get_style_context().add_class("pill-btn")
         self.btn_browse.set_tooltip_text("Pick a local Clash/Mihomo YAML file")
         self.btn_browse.connect("clicked", self.on_browse_clicked)
         src_row.pack_start(self.btn_browse, False, False, 0)
 
-        self.btn_fetch = Gtk.Button(label="Fetch & Parse")
+        self.btn_fetch = Gtk.Button(label="Fetch")
+        self.btn_fetch.get_style_context().add_class("pill-btn")
         self.btn_fetch.set_tooltip_text("Download subscription URL (or load local YAML) and parse TCP nodes")
         self.btn_fetch.connect("clicked", self.on_fetch_clicked)
         src_row.pack_start(self.btn_fetch, False, False, 0)
-        box.pack_start(src_row, False, False, 0)
+        self.pack_start(src_row, False, False, 0)
 
         # 2. Mode & search toolbar
-        bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
 
         self.radio_auto = Gtk.RadioButton.new_with_label_from_widget(None, "Auto (Fastest 3)")
-        self.radio_manual = Gtk.RadioButton.new_with_label_from_widget(self.radio_auto, "Manual (1–3 nodes)")
+        self.radio_manual = Gtk.RadioButton.new_with_label_from_widget(self.radio_auto, "Manual (1–3)")
         if self.mode == "manual":
             self.radio_manual.set_active(True)
         else:
@@ -152,52 +141,52 @@ class UpstreamDialog(Gtk.Dialog):
         bar.pack_start(self.radio_manual, False, False, 0)
 
         self.search_entry = Gtk.SearchEntry()
-        self.search_entry.set_placeholder_text("Filter nodes...")
+        self.search_entry.set_placeholder_text("Filter...")
         self.search_entry.connect("search-changed", lambda _: self._rebuild_list())
         bar.pack_start(self.search_entry, True, True, 0)
 
-        self.btn_ping = Gtk.Button(label="Test Latency")
+        self.btn_ping = Gtk.Button(label="Ping")
+        self.btn_ping.get_style_context().add_class("pill-btn")
         self.btn_ping.set_tooltip_text("Measure TCP handshake RTT from host and sort fastest first")
         self.btn_ping.connect("clicked", self.on_test_latency)
         bar.pack_end(self.btn_ping, False, False, 0)
-        box.pack_start(bar, False, False, 0)
+        self.pack_start(bar, False, False, 0)
 
         # 3. Node list
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroll.set_shadow_type(Gtk.ShadowType.IN)
         scroll.set_vexpand(True)
+        scroll.set_min_content_height(210)
         self.listbox = Gtk.ListBox()
         self.listbox.set_selection_mode(Gtk.SelectionMode.NONE)
         scroll.add(self.listbox)
-        box.pack_start(scroll, True, True, 0)
+        self.pack_start(scroll, True, True, 0)
 
-        # 4. Status & action buttons
+        # 4. Status & Apply footer
         footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self.status_lbl = Gtk.Label(label="Enter a subscription URL or YAML file, then click Fetch & Parse.", xalign=0)
+        self.status_lbl = Gtk.Label(label="Enter a subscription URL or YAML file, then click Fetch.", xalign=0)
         self.status_lbl.set_ellipsize(Pango.EllipsizeMode.END)
         self.status_lbl.get_style_context().add_class("toast-label")
         footer.pack_start(self.status_lbl, True, True, 0)
-
-        btn_cancel = Gtk.Button(label="Cancel")
-        btn_cancel.connect("clicked", lambda _: self.response(Gtk.ResponseType.CANCEL))
-        footer.pack_end(btn_cancel, False, False, 0)
 
         self.btn_apply = Gtk.Button(label="Apply & Reload")
         self.btn_apply.get_style_context().add_class("start-btn")
         self.btn_apply.set_sensitive(False)
         self.btn_apply.connect("clicked", self.on_apply_clicked)
         footer.pack_end(self.btn_apply, False, False, 0)
-        box.pack_start(footer, False, False, 0)
+        self.pack_start(footer, False, False, 0)
 
-        self.show_all()
-
-        # Auto-load cached subscription.local.yaml or saved local file on open (never auto-hit network)
+    def ensure_loaded(self) -> None:
+        """Lazy-load cached local subscription the first time the Nodes tab is opened."""
+        if self._initialized:
+            return
+        self._initialized = True
         cached = self.upstream_dir / "subscription.local.yaml"
         if cached.is_file():
             self._load_local_async(cached)
-        elif initial_src and not (initial_src.startswith("http://") or initial_src.startswith("https://")):
-            p = pathlib.Path(_normalize_source_path(initial_src))
+        elif self._initial_src and not (self._initial_src.startswith("http://") or self._initial_src.startswith("https://")):
+            p = pathlib.Path(_normalize_source_path(self._initial_src))
             if p.is_file():
                 self._load_local_async(p)
 
@@ -249,7 +238,7 @@ class UpstreamDialog(Gtk.Dialog):
 
         dlg = Gtk.FileChooserDialog(
             title="Select Clash / Mihomo YAML Subscription",
-            transient_for=self,
+            transient_for=self.parent_window,
             action=Gtk.FileChooserAction.OPEN,
         )
         dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, "Open", Gtk.ResponseType.OK)
@@ -337,7 +326,7 @@ class UpstreamDialog(Gtk.Dialog):
         if self.mode == "manual":
             self.status_lbl.set_text(f"Manual mode: select 1–3 nodes ({len(self.selected_order)}/3 selected).")
         else:
-            self.status_lbl.set_text("Auto mode: will automatically pick the fastest 3 distinct TCP nodes.")
+            self.status_lbl.set_text("Auto mode: automatically selects the fastest 3 distinct TCP nodes.")
 
     def on_test_latency(self, _btn: Gtk.Button) -> None:
         if self._busy or not self.candidates:
@@ -357,7 +346,7 @@ class UpstreamDialog(Gtk.Dialog):
                 )
                 ok_cnt = sum(1 for v in lats.values() if v is not None)
                 self._rebuild_list()
-                self._set_busy(False, f"Latency test complete: {ok_cnt}/{len(lats)} reachable (sorted fastest first).")
+                self._set_busy(False, f"Latency test done: {ok_cnt}/{len(lats)} reachable.")
                 return False
 
             GLib.idle_add(finish)
@@ -369,7 +358,7 @@ class UpstreamDialog(Gtk.Dialog):
             if node_name not in self.selected_order:
                 if len(self.selected_order) >= 3:
                     chk.set_active(False)
-                    self.status_lbl.set_text("Maximum 3 failover nodes can be selected. Uncheck one first.")
+                    self.status_lbl.set_text("Maximum 3 failover nodes allowed. Uncheck one first.")
                     return
                 self.selected_order.append(node_name)
         else:
@@ -446,7 +435,7 @@ class UpstreamDialog(Gtk.Dialog):
         self._save_prefs()
         auto_fastest = (self.mode == "auto") and not bool(self.latencies)
         selected = self.selected_order[:3] if self.mode == "manual" else None
-        self._set_busy(True, "Applying upstream config..." if not auto_fastest else "Probing fastest 3 nodes & applying...")
+        self._set_busy(True, "Applying config..." if not auto_fastest else "Probing fastest 3 nodes & applying...")
 
         def worker() -> None:
             try:
@@ -462,7 +451,6 @@ class UpstreamDialog(Gtk.Dialog):
                 def finish() -> bool:
                     self._set_busy(False, f"Configured {len(pool)} failover node(s).")
                     self.on_applied(pool)
-                    self.response(Gtk.ResponseType.OK)
                     return False
 
                 GLib.idle_add(finish)
@@ -470,3 +458,24 @@ class UpstreamDialog(Gtk.Dialog):
                 GLib.idle_add(self._set_busy, False, f"Failed: {exc}")
 
         threading.Thread(target=worker, daemon=True).start()
+
+
+class UpstreamDialog(Gtk.Dialog):
+    """Backwards-compatible modal wrapper around NodesPanel."""
+
+    def __init__(
+        self,
+        parent: Gtk.Window,
+        workbench_root: pathlib.Path,
+        config_dir: pathlib.Path,
+        on_applied: Callable[[list[dict[str, Any]]], None],
+    ) -> None:
+        super().__init__(title="Upstream Subscription & Nodes", transient_for=parent, modal=True)
+        self.set_default_size(640, 500)
+        self.set_resizable(True)
+        box = self.get_content_area()
+        box.set_border_width(16)
+        self.panel = NodesPanel(parent, workbench_root, config_dir, lambda pool: (on_applied(pool), self.response(Gtk.ResponseType.OK)))
+        box.pack_start(self.panel, True, True, 0)
+        self.show_all()
+        self.panel.ensure_loaded()
