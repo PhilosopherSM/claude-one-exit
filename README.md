@@ -101,7 +101,25 @@ Use this when Tailscale cannot connect directly. Mihomo only transports Tailscal
 | Mode | Path | When to use |
 | :--- | :--- | :--- |
 | **Direct** | `App Container → Tailscale → Exit Node → Internet` | Lowest latency on networks that can reach Tailscale directly. |
-| **Upstream Proxy** | `App Container → Tailscale (tun) → [via Mihomo proxy] → Exit Node → Internet` | Networks where Tailscale cannot connect directly. Mihomo only transports Tailscale's encrypted tunnel (zero plaintext visibility). Run `python upstream-proxy/generate-upstream.py --profile <path.yaml>` on the host to generate a 3-node failover config with host-resolved IPv4 endpoints. |
+| **Upstream Proxy** | `App Container → Tailscale (tun) → [via Mihomo proxy] → Exit Node → Internet` | Networks where Tailscale cannot connect directly. Mihomo only transports Tailscale's encrypted tunnel (zero plaintext visibility). Configure subscriptions & nodes right inside **One Exit → Subscription → Manage** (or run `python upstream-proxy/generate-upstream.py --profile <path.yaml>`). |
+
+---
+
+## T3 Code Integration (Local Codex/OpenCode + Docker Single-Exit Claude)
+
+Want to switch between **Codex**, **OpenCode**, and **Claude** inside the **same T3 Code thread** while routing **only Claude** through the fail-closed Docker Tailscale exit?
+
+1. Build the native Windows bridge executable (compiles a tiny Win32 `.exe` locally using Windows's built-in C# compiler — zero prebuilt binaries committed):
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\Build-T3-Claude-Bridge.ps1
+   ```
+   *(Or simply click **Build / Copy Path** next to **T3 Code Bridge** inside the **One Exit** panel.)*
+2. Keep **WSL backend = Off** in T3 Code (so Codex & OpenCode stay native on Windows).
+3. In **T3 Code → Settings → Providers → Claude → Binary path**, paste:
+   ```text
+   %LOCALAPPDATA%\ClaudeOneExit\bin\claude-one-exit-bridge.exe
+   ```
+4. Open any project under your shared Export Folder (e.g. `D:\DockerCopy`). The bridge (`scripts/t3-claude-bridge.py`) maps host paths to `/export/...`, syncs temporary `--settings` files, auto-locates the container's `claude` CLI, and streams stdio directly over `docker.exe` with zero firewall changes.
 
 ---
 

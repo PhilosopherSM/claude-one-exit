@@ -455,10 +455,28 @@ class OneExitStatusWindow(Gtk.Window):
         card.attach(k_exp, 0, 4, 1, 1)
         card.attach(exp_box, 1, 4, 1, 1)
 
-        for r_widget in (k_ws, k_ts, k_pr, k_sub, k_exp):
+        # Row 5: T3 Code Bridge (run local Codex/OpenCode + Docker single-exit Claude in one T3 Code env)
+        k_t3 = Gtk.Label(label="T3 Code Bridge:", xalign=0)
+        k_t3.get_style_context().add_class("row-key")
+        t3_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.val_t3 = Gtk.Label(label="Checking...", xalign=0)
+        self.val_t3.get_style_context().add_class("row-val")
+        self.val_t3.set_ellipsize(3)
+        self.val_t3.set_hexpand(True)
+        t3_box.pack_start(self.val_t3, True, True, 0)
+
+        self.btn_t3_action = Gtk.Button(label="Copy Path")
+        self.btn_t3_action.set_tooltip_text("Build or copy the Windows .exe bridge path for T3 Code → Settings → Providers → Claude → Binary path")
+        self.btn_t3_action.get_style_context().add_class("pill-btn")
+        self.btn_t3_action.connect("clicked", self.on_t3_bridge_action)
+        t3_box.pack_end(self.btn_t3_action, False, False, 0)
+        card.attach(k_t3, 0, 5, 1, 1)
+        card.attach(t3_box, 1, 5, 1, 1)
+
+        for r_widget in (k_ws, k_ts, k_pr, k_sub, k_exp, k_t3):
             r_widget.set_vexpand(True)
             r_widget.set_valign(Gtk.Align.CENTER)
-        for v_widget in (self.val_container, ts_box, pr_box, sub_box, exp_box):
+        for v_widget in (self.val_container, ts_box, pr_box, sub_box, exp_box, t3_box):
             v_widget.set_vexpand(True)
             v_widget.set_valign(Gtk.Align.CENTER)
 
@@ -499,8 +517,100 @@ class OneExitStatusWindow(Gtk.Window):
 
         self.active_mode: str | None = None
         self._busy = False
+        self._t3_bridge_win_path: str | None = None
+        self._refresh_t3_bridge_state()
         self.refresh_status()
         GLib.timeout_add_seconds(6, self._periodic_refresh)
+
+    def _get_t3_bridge_paths(self) -> tuple[str | None, str | None]:
+        """Return (win_path, wsl_path) for claude-one-exit-bridge.exe if running under WSL."""
+        ps = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+        if not os.path.exists(ps):
+            return None, None
+        try:
+            win_local = subprocess.check_output(
+                [ps, "-NoProfile", "-Command", "$env:LOCALAPPDATA"],
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=3,
+            ).strip()
+            if not win_local:
+                return None, None
+            win_exe = f"{win_local}\\ClaudeOneExit\\bin\\claude-one-exit-bridge.exe"
+            wsl_exe = subprocess.check_output(["wslpath", "-u", win_exe], stderr=subprocess.DEVNULL, text=True, timeout=2).strip()
+            return win_exe, wsl_exe
+        except Exception:
+            return None, None
+
+    def _refresh_t3_bridge_state(self) -> None:
+        def worker() -> None:
+            win_exe, wsl_exe = self._get_t3_bridge_paths()
+            exists = bool(wsl_exe and os.path.isfile(wsl_exe))
+
+            def finish() -> bool:
+                self._t3_bridge_win_path = win_exe
+                if exists:
+                    self._set_val(self.val_t3, "Ready ✓", True)
+                    self.btn_t3_action.set_label("Copy Path")
+                else:
+                    self._set_val(self.val_t3, "Not built", None, muted=True)
+                    self.btn_t3_action.set_label("Build")
+                return False
+
+            GLib.idle_add(finish)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def on_t3_bridge_action(self, _btn: Gtk.Button) -> None:
+        win_exe, wsl_exe = self._get_t3_bridge_paths()
+        if win_exe and wsl_exe and os.path.isfile(wsl_exe):
+            try:
+                clip = "/mnt/c/Windows/System32/clip.exe"
+                if os.path.exists(clip):
+                    subprocess.run([clip], input=win_exe, text=True, check=False)
+                cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+                cb.set_text(win_exe, -1)
+                self.toast.set_text("Copied! Paste into T3 Code → Settings → Providers → Claude → Binary path.")
+            except Exception as exc:
+                self.toast.set_text(f"Copy failed: {exc}")
+            return
+
+        ps = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+        script_wsl = str(WORKBENCH_ROOT / "scripts" / "Build-T3-Claude-Bridge.ps1")
+        if not os.path.exists(ps) or not os.path.isfile(script_wsl):
+            self.toast.set_text("Build-T3-Claude-Bridge.ps1 not found.")
+            return
+        self.toast.set_text("Building claude-one-exit-bridge.exe...")
+        self.btn_t3_action.set_sensitive(False)
+
+        def worker() -> None:
+            try:
+                win_script = subprocess.check_output(["wslpath", "-w", script_wsl], text=True, timeout=2).strip()
+                res = subprocess.run(
+                    [ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", win_script],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                ok = res.returncode == 0
+                err = (res.stderr or res.stdout or "").strip().splitlines()
+                tail = err[-1] if err else "build failed"
+            except Exception as exc:
+                ok = False
+                tail = str(exc)
+
+            def finish() -> bool:
+                self.btn_t3_action.set_sensitive(True)
+                self._refresh_t3_bridge_state()
+                if ok:
+                    self.toast.set_text("Bridge .exe built! Click Copy Path and paste into T3 Code Claude Binary path.")
+                else:
+                    self.toast.set_text(f"Bridge build failed: {tail[:90]}")
+                return False
+
+            GLib.idle_add(finish)
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def _display_subscription_summary(self) -> str:
         env = _read_proxy_env()

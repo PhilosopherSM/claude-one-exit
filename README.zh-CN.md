@@ -101,7 +101,25 @@
 | 模式 | 流量路径 | 适用场景 |
 | :--- | :--- | :--- |
 | **Direct（直连）** | `应用容器 → Tailscale → 出口节点 → 互联网` | 可直连 Tailscale 的网络，延迟最低。 |
-| **Upstream Proxy（上游代理）** | `应用容器 → Tailscale 加密隧道 → [经 Mihomo 转发] → 出口节点 → 互联网` | 无法直连 Tailscale 的受限网络；Mihomo 仅承运加密隧道，看不到任何明文业务流量。运行 `python upstream-proxy/generate-upstream.py --profile <订阅.yaml>` 自动生成 3 节点故障转移配置。 |
+| **Upstream Proxy（上游代理）** | `应用容器 → Tailscale 加密隧道 → [经 Mihomo 转发] → 出口节点 → 互联网` | 无法直连 Tailscale 的受限网络；Mihomo 仅承运加密隧道，看不到任何明文业务流量。可直接在 **One Exit → Subscription → Manage** 中导入订阅链接/本地 YAML 并测速选节点。 |
+
+---
+
+## T3 Code 混合调度（本地 Codex / OpenCode + Docker 单出口 Claude）
+
+想在 **T3 Code 同一个本地环境、同一条对话里**随时切换 **Codex / OpenCode（走本机网络）** 与 **Claude（严格走 Docker Tailscale 单出口）**？
+
+1. 在 Windows 本机编译原生桥接程序（调用 Windows 系统自带 C# 编译器现场编译极简 `.exe`，仓库零预编译二进制）：
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\Build-T3-Claude-Bridge.ps1
+   ```
+   *（也可以直接在 **One Exit** 面板的 **T3 Code Bridge** 一行点 **Build / Copy Path** 一键编译并复制路径。）*
+2. 在 T3 Code 中保持 **WSL backend = Off**（Codex 与 OpenCode 照常跑在 Windows 本地）。
+3. 打开 **T3 Code → Settings → Providers → Claude → Binary path**，粘贴路径：
+   ```text
+   %LOCALAPPDATA%\ClaudeOneExit\bin\claude-one-exit-bridge.exe
+   ```
+4. 在 T3 Code 中打开共享导出目录（如 `D:\DockerCopy`）下的项目即可。桥接脚本 [`scripts/t3-claude-bridge.py`](scripts/t3-claude-bridge.py) 会自动完成 `D:\DockerCopy` ↔ `/export` 路径映射、同步探活 `--settings` 临时文件并自动定位容器内 `claude` CLI，全程零防火墙改动。
 
 ---
 
