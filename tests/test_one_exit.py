@@ -83,6 +83,70 @@ class TestUpstreamGenerator(unittest.TestCase):
             self.assertEqual(prov["proxies"][1]["name"], "UPLINK_2")
             self.assertFalse(prov["proxies"][0]["udp"])
 
+    def test_multi_protocol_passthrough_and_manual_selection(self) -> None:
+        gen = _load_module("generate_upstream_multi", REPO_ROOT / "upstream-proxy" / "generate-upstream.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = pathlib.Path(tmp)
+            profile = tmp_dir / "multi-sub.yaml"
+            profile.write_text(
+                yaml.safe_dump(
+                    {
+                        "proxies": [
+                            {
+                                "name": "Skipped-Hysteria2",
+                                "type": "hysteria2",
+                                "server": "hy2.invalid",
+                                "port": 443,
+                                "password": "pw",
+                            },
+                            {
+                                "name": "Node-SS",
+                                "type": "ss",
+                                "server": "ss.invalid",
+                                "port": 8388,
+                                "cipher": "aes-256-gcm",
+                                "password": "pw-ss",
+                                "dialer-proxy": "should-be-stripped",
+                            },
+                            {
+                                "name": "Node-VLESS",
+                                "type": "vless",
+                                "server": "vless.invalid",
+                                "port": 443,
+                                "uuid": "11111111-1111-1111-1111-111111111111",
+                                "tls": True,
+                                "flow": "xtls-rprx-vision",
+                                "reality-opts": {"public-key": "abc", "short-id": "1234"},
+                            },
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            fake_map = {"hy2.invalid": "9.9.9.9", "ss.invalid": "1.0.0.1", "vless.invalid": "8.8.4.4"}
+            pool = gen.generate_configs(
+                profile,
+                out_dir=tmp_dir,
+                resolver=lambda h: fake_map.get(h, h),
+                selected_names=["Node-VLESS", "Node-SS"],
+            )
+            self.assertEqual(len(pool), 2)
+            self.assertEqual(pool[0]["_orig_name"], "Node-VLESS")
+            self.assertEqual(pool[1]["_orig_name"], "Node-SS")
+
+            prov = yaml.safe_load((tmp_dir / "generated-provider.local.yaml").read_text(encoding="utf-8"))
+            p0, p1 = prov["proxies"]
+            self.assertEqual(p0["type"], "vless")
+            self.assertEqual(p0["servername"], "vless.invalid")
+            self.assertEqual(p0["flow"], "xtls-rprx-vision")
+            self.assertIn("reality-opts", p0)
+            self.assertFalse(p0["udp"])
+
+            self.assertEqual(p1["type"], "ss")
+            self.assertEqual(p1["cipher"], "aes-256-gcm")
+            self.assertNotIn("dialer-proxy", p1)
+            self.assertTrue((tmp_dir / "active-nodes.local.json").is_file())
+
 
 class TestProfileAndScripts(unittest.TestCase):
     def test_profile_py_list(self) -> None:

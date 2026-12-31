@@ -2,6 +2,7 @@
 workbench.local.toml
 *.local
 *.local.yaml
+*.local.json
 *.vhd
 *.vhdx
 *.tar

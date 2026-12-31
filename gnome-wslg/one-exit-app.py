@@ -85,6 +85,13 @@ window, window.csd, dialog, messagedialog {{ background-color: {bg}; color: {fg}
 dialog label, messagedialog label {{ color: {fg}; }}
 dialog button, messagedialog button {{ background-image: none; background-color: {card}; color: {fg}; border: 1px solid {border}; border-radius: 8px; box-shadow: none; }}
 dialog button:hover, messagedialog button:hover {{ background-color: {card_hover}; border-color: #3b82f6; }}
+entry {{ background-image: none; background-color: {card}; color: {fg}; border: 1px solid {border}; border-radius: 8px; padding: 6px 10px; box-shadow: none; }}
+entry:focus {{ border-color: #3b82f6; }}
+scrolledwindow {{ border: 1px solid {border}; border-radius: 10px; background-color: {card}; }}
+list, list row {{ background-color: {card}; color: {fg}; }}
+list row {{ border-bottom: 1px solid {border}; }}
+list row:hover {{ background-color: {card_hover}; }}
+radiobutton, checkbutton {{ color: {fg}; }}
 headerbar {{ background-image: none; background-color: {hdr}; color: {fg}; border-bottom: 1px solid {border}; border-radius: 12px 12px 0 0; box-shadow: none; padding: 6px 12px; }}
 .status-card {{ background-color: {card}; border: 1px solid {border}; border-radius: 12px; padding: {round(14 * scale)}px; }}
 .row-key {{ color: {sub}; font-size: {key_px}px; font-weight: 600; }}
@@ -354,6 +361,12 @@ class OneExitStatusWindow(Gtk.Window):
             if eye_key:
                 row_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
                 row_box.pack_start(v, True, True, 0)
+                if eye_key == "upstream":
+                    btn_cfg = Gtk.Button.new_from_icon_name("emblem-system-symbolic", Gtk.IconSize.BUTTON)
+                    btn_cfg.set_tooltip_text("Configure subscription & select upstream nodes...")
+                    btn_cfg.get_style_context().add_class("inline-btn")
+                    btn_cfg.connect("clicked", self.on_configure_upstream)
+                    row_box.pack_end(btn_cfg, False, False, 0)
                 eye = Gtk.Button.new_from_icon_name("view-conceal-symbolic", Gtk.IconSize.BUTTON)
                 eye.set_tooltip_text("Show IP address")
                 eye.get_style_context().add_class("inline-btn")
@@ -662,6 +675,56 @@ class OneExitStatusWindow(Gtk.Window):
         else:
             sc.add_class("ok-val" if ok is True else ("warn-val" if ok is False else "row-val"))
         lbl.set_text(text)
+
+    def on_configure_upstream(self, _btn: Gtk.Button) -> None:
+        if str(SCRIPT_DIR) not in sys.path:
+            sys.path.insert(0, str(SCRIPT_DIR))
+        from upstream_dialog import UpstreamDialog
+
+        dlg = UpstreamDialog(self, WORKBENCH_ROOT, CONFIG_DIR, self._on_upstream_applied)
+        dlg.run()
+        dlg.destroy()
+
+    def _on_upstream_applied(self, pool: list[dict]) -> None:
+        names = ", ".join(item.get("_orig_name", item.get("name", "")) for item in pool[:3])
+        if get_any_stack_running() != "proxy":
+            self.toast.set_text(f"Upstream updated ({len(pool)} nodes: {names}). Click Start to apply.")
+            self.refresh_status()
+            return
+
+        self.toast.set_text(f"Reloading Mihomo with {len(pool)} new node(s)...")
+
+        def worker() -> None:
+            proj = WORKBENCH_ROOT / "upstream-proxy"
+            cmd = [
+                "docker",
+                "compose",
+                "--env-file",
+                str(proj / ".env"),
+                "-f",
+                str(proj / "compose.yaml"),
+                "up",
+                "-d",
+                "--no-build",
+                "--force-recreate",
+                "--wait",
+                "mihomo",
+            ]
+            res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+
+            def finish() -> bool:
+                if res.returncode == 0:
+                    self.toast.set_text(f"Mihomo reloaded ({len(pool)} failover nodes active).")
+                else:
+                    err = (res.stderr or res.stdout or "").strip().splitlines()
+                    tail = err[-1] if err else "reload failed"
+                    self.toast.set_text(f"Mihomo reload error: {tail[:90]}")
+                self.refresh_status()
+                return False
+
+            GLib.idle_add(finish)
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def on_toggle_eye(self, _btn: Gtk.Button, key: str) -> None:
         if key == "exit":
