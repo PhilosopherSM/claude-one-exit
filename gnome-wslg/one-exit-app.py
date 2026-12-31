@@ -311,7 +311,7 @@ class OneExitStatusWindow(Gtk.Window):
                 self.ui_scale = max(0.85, min(1.8, float(SCALE_FILE.read_text(encoding="utf-8").strip())))
             except ValueError:
                 self.ui_scale = 1.0
-        self.set_default_size(round(500 * self.ui_scale), round(340 * self.ui_scale))
+        self.set_default_size(round(500 * self.ui_scale), 1)
         self.set_resizable(True)
         self.set_position(Gtk.WindowPosition.CENTER)
 
@@ -367,8 +367,9 @@ class OneExitStatusWindow(Gtk.Window):
 
         # Status Card (4 clean, self-explanatory rows)
         card = Gtk.Grid(column_spacing=16, row_spacing=12)
+        card.set_row_homogeneous(True)
         card.get_style_context().add_class("status-card")
-        root.pack_start(card, False, False, 0)
+        root.pack_start(card, True, True, 0)
 
         # Row 0: Workspace status
         k_ws = Gtk.Label(label="Workspace:", xalign=0)
@@ -454,6 +455,13 @@ class OneExitStatusWindow(Gtk.Window):
         card.attach(k_exp, 0, 4, 1, 1)
         card.attach(exp_box, 1, 4, 1, 1)
 
+        for r_widget in (k_ws, k_ts, k_pr, k_sub, k_exp):
+            r_widget.set_vexpand(True)
+            r_widget.set_valign(Gtk.Align.CENTER)
+        for v_widget in (self.val_container, ts_box, pr_box, sub_box, exp_box):
+            v_widget.set_vexpand(True)
+            v_widget.set_valign(Gtk.Align.CENTER)
+
         # Mode Segmented Selector (left) + Lifecycle Controls (right)
         controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
 
@@ -514,6 +522,7 @@ class OneExitStatusWindow(Gtk.Window):
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
         SCALE_FILE.write_text(f"{self.ui_scale}\n", encoding="utf-8")
         self._apply_theme()
+        self.resize(round(500 * self.ui_scale), 1)
         self.toast.set_text(f"UI scale: {round(self.ui_scale * 100)}%")
 
     def reset_scale(self) -> None:
@@ -521,6 +530,7 @@ class OneExitStatusWindow(Gtk.Window):
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
         SCALE_FILE.write_text("1.0\n", encoding="utf-8")
         self._apply_theme()
+        self.resize(500, 1)
         self.toast.set_text("UI scale reset to 100%")
 
     def on_key_press(self, _widget: Gtk.Widget, event: Gdk.EventKey) -> bool:
