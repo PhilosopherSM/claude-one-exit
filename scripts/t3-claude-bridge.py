@@ -204,7 +204,24 @@ def main(argv: list[str] | None = None) -> int:
             cmd.extend(["-e", f"{key}={val}"])
 
     cmd.append(container)
-    cmd.append("claude")
+    # Resolve `claude` inside the container across standard PATH, ~/.local/bin,
+    # npm-global, and Claude Desktop's auto-updated claude-code bundle.
+    finder = (
+        'c=$(command -v claude 2>/dev/null || true); '
+        'if [ -z "$c" ]; then '
+        '  for p in "$HOME/.local/bin/claude" "$HOME/.npm-global/bin/claude" /usr/local/share/npm-global/bin/claude; do '
+        '    [ -x "$p" ] && c="$p" && break; '
+        '  done; '
+        'fi; '
+        'if [ -z "$c" ]; then '
+        '  c=$(ls -1t "$HOME"/.config/Claude/claude-code/*/*/claude 2>/dev/null | head -n1 || true); '
+        'fi; '
+        'if [ -z "$c" ]; then '
+        '  echo "claude CLI not found inside container." >&2; exit 127; '
+        'fi; '
+        'exec "$c" "$@"'
+    )
+    cmd.extend(["/bin/sh", "-c", finder, "claude-bridge"])
     cmd.extend(translated_args)
 
     proc = subprocess.Popen(cmd, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr)
