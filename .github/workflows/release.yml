@@ -1,0 +1,41 @@
+name: Create GitHub Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run unit tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-yaml
+          python3 -W error -m unittest discover -s tests -v
+
+      - name: Extract release notes & publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          NOTES_FILE="$(mktemp)"
+          python3 - "$TAG" "$NOTES_FILE" << 'PYEOF'
+          import pathlib, re, sys
+          tag, out_path = sys.argv[1], pathlib.Path(sys.argv[2])
+          text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          m = re.search(rf"(?ms)^## {re.escape(tag)}\b.*?(?=^## |\Z)", text)
+          out_path.write_text((m.group(0).strip() if m else f"Release {tag}") + "\n", encoding="utf-8")
+          PYEOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "Claude One Exit ${TAG}" --notes-file "$NOTES_FILE"
+          else
+            gh release create "$TAG" --title "Claude One Exit ${TAG}" --notes-file "$NOTES_FILE"
+          fi

@@ -131,6 +131,7 @@ Switch between **Codex**, **OpenCode** (running natively on Windows), and **Clau
 Copy [`workbench.example.toml`](workbench.example.toml) to `workbench.local.toml` to customize extra APT/npm packages, timezone, locale, or shared host mounts. Run `python3 profile.py --list` to inspect active settings.
 
 ### WSLg Display & Input Enhancements ([`docs/display.md`](docs/display.md))
+- **Fractional-DPI sharpness (`125% / 150% / 175%` monitors)** — Add `WESTON_RDP_FRACTIONAL_HI_DPI_SCALING=false` and `WESTON_RDP_FRACTIONAL_HI_DPI_SCALING_ROUNDUP=true` under `[system-distro-env]` in `%USERPROFILE%\.wslgconfig` (then run `wsl --shutdown`) so WSLg rounds fractional monitors up to crisp 2× rendering while leaving `100%` monitors untouched.
 - **HiDPI pointer hotspot fix** (`patches/weston-hotspot.patch`) — Eliminates 200% scaling click offset in Weston.
 - **Taskbar icon matching** (`patches/weston-taskbar-app-id.patch`) — Preserves full Wayland `app_id` for native Windows taskbar icons.
 - **TSF direct-commit text bridge (`WSLDVCPlugin`)** — Forwards no-preedit Windows TSF text commits (`GetTextAndPropertyUpdates`), enabling both Windows IME Chinese punctuation and voice-to-text dictation tools (**Openless**, **Hex**, Windows Voice Typing) directly inside WSLg windows.

@@ -772,7 +772,8 @@ class OneExitStatusWindow(Gtk.Window):
         env = _read_proxy_env()
         eps = [e for e in env.get("UPSTREAM_ENDPOINTS", "").split(",") if e.strip()]
         if eps:
-            return f"Configured ({len(eps)} failover nodes)"
+            n = len(eps)
+            return f"Configured ({n} failover {'node' if n == 1 else 'nodes'})"
         if env.get("UPSTREAM_IP"):
             return "Configured (1 node)"
         return "Not configured"

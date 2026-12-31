@@ -10,6 +10,7 @@
 | 中文 | 默认应用镜像含 CJK 字体。Ubuntu 侧可用 IBus/Rime 小鹤双拼。独立 WSLg 窗口也可配合下述 Windows IME 桥使用微软拼音。 |
 | 截图 | [Windows 桥接脚本](../gnome-wslg/Bridge-Claude-Screenshot.ps1) 在目标窗口获得焦点时，将 Windows 剪贴板图片在内存转成 PNG 并交给 WSLg。Snipaste 保留自己的截图键。历史验证读取到有效 PNG，附件预览应在具体客户端验收 |
 | 指针热点 | [Weston 补丁](../patches/weston-hotspot.patch) 将热点按图像缓冲变换和当前输出的缩放换算。WSLg 1.0.71、200% 内屏上，标记中心 (12,15) 的实际热点从 (6,8) 修正为 (12,15)，放大镜 (22,19) 和箭头 (7,7) 也分别对齐。物理外屏拖动尚待验证。Windows 原生语义光标切换仍是上游功能请求。[热点问题及补丁来源](https://github.com/microsoft/wslg/issues/935) · [原生光标讨论](https://github.com/microsoft/wslg/issues/65) |
+| 小数缩放防锯齿 | Windows 外接屏若为 `125% / 150% / 175%` 小数缩放，可在 `%USERPROFILE%\.wslgconfig` 的 `[system-distro-env]` 下配置 `WESTON_RDP_FRACTIONAL_HI_DPI_SCALING=false` 与 `WESTON_RDP_FRACTIONAL_HI_DPI_SCALING_ROUNDUP=true`（勿留空行与 `#` 注释），执行 `wsl --shutdown` 后生效：100% 屏保持 1×，小数缩放屏自动向上取整为 2× 原生锐利渲染（来源：[microsoft/wslg#23](https://github.com/microsoft/wslg/issues/23)）。 |
 
 ## Taskbar icons
 

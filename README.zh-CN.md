@@ -131,6 +131,7 @@
 复制 [`workbench.example.toml`](workbench.example.toml) 为 `workbench.local.toml`，即可自定义附加软件包、时区、语言环境或共享宿主机目录。执行 `python3 profile.py --list` 查看生效配置。
 
 ### WSLg 显示与输入体验优化（[`docs/display.md`](docs/display.md)）
+- **小数缩放屏幕清晰度优化（`125% / 150% / 175%` 显示器）** — 在 `%USERPROFILE%\.wslgconfig` 的 `[system-distro-env]` 下写入 `WESTON_RDP_FRACTIONAL_HI_DPI_SCALING=false` 与 `WESTON_RDP_FRACTIONAL_HI_DPI_SCALING_ROUNDUP=true`（随后执行 `wsl --shutdown`），让小数缩放屏幕自动向上取整为 2× 原生高清渲染、消除锯齿，同时保持 100% 屏幕不变。
 - **高分屏指针热点精准对齐**（`patches/weston-hotspot.patch`）— 修复 Weston 200% 缩放下的点击偏移。
 - **任务栏图标精确匹配**（`patches/weston-taskbar-app-id.patch`）— 保留完整 Wayland `app_id`，消除任务栏图标回退。
 - **TSF Direct-Commit 文本桥接（`WSLDVCPlugin`）** — 转发无预编辑（no-preedit）Windows TSF 文本提交（`GetTextAndPropertyUpdates`），一次性解决微软拼音/小鹤双拼直出中文标点，以及 **Openless / Hex / Windows 语音输入** 等语音转文字工具直接上屏到 WSLg 窗口的问题。
