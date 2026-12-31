@@ -50,33 +50,54 @@ expected_node=$(cat "$node_file")
 
 gateway="${proxy_project}-tailscale-1"
 browser="${proxy_project}-desktop-1"
-"${compose[@]}" up -d --no-build --no-recreate --wait --wait-timeout 60 tailscale
+mihomo="${proxy_project}-mihomo-1"
 
-docker exec "$gateway" sh -ec 'iptables -S OUTPUT | grep -Fxq -- "-P OUTPUT DROP" && test "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6)" = 1'
-check_exit() {
-  docker exec "$gateway" tailscale status --json | python3 -c '
+# Warm fast-path: when all 3 containers are already running and verified fail-closed,
+# launch apps immediately (<0.5s) instead of re-running docker compose + external curl + PowerShell keyring.
+warm_ready=false
+if [[ "$app" != prepare ]] \
+  && [[ $(docker inspect -f '{{.State.Running}}' "$mihomo" 2>/dev/null || true) == true ]] \
+  && [[ $(docker inspect -f '{{.State.Running}}' "$gateway" 2>/dev/null || true) == true ]] \
+  && [[ $(docker inspect -f '{{.State.Running}}' "$browser" 2>/dev/null || true) == true ]]; then
+  if docker exec "$gateway" sh -ec 'iptables -S OUTPUT | grep -Fxq -- "-P OUTPUT DROP" && test "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6)" = 1' 2>/dev/null; then
+    gateway_ns=$(docker exec "$gateway" readlink /proc/self/ns/net 2>/dev/null || true)
+    browser_ns=$(docker exec "$browser" readlink /proc/self/ns/net 2>/dev/null || true)
+    if [[ -n "$gateway_ns" && "$gateway_ns" == "$browser_ns" ]]; then
+      warm_ready=true
+      exec 8>&-
+    fi
+  fi
+fi
+
+if ! "$warm_ready"; then
+  "${compose[@]}" up -d --no-build --no-recreate --wait --wait-timeout 60 tailscale
+
+  docker exec "$gateway" sh -ec 'iptables -S OUTPUT | grep -Fxq -- "-P OUTPUT DROP" && test "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6)" = 1'
+  check_exit() {
+    docker exec "$gateway" tailscale status --json | python3 -c '
 import ipaddress,json,sys
 s=json.load(sys.stdin); e=s.get("ExitNodeStatus") or {}
 n=str(ipaddress.IPv4Address(sys.argv[1].strip()))
 sys.exit(not (s.get("BackendState")=="Running" and e.get("Online") and n+"/32" in e.get("TailscaleIPs",[])))' "$expected_node"
-}
-for attempt in {1..15}; do check_exit && break; ((attempt == 15)) && { echo 'The configured Tailscale exit node is not active.' >&2; exit 1; }; sleep 2; done
+  }
+  for attempt in {1..15}; do check_exit && break; ((attempt == 15)) && { echo 'The configured Tailscale exit node is not active.' >&2; exit 1; }; sleep 2; done
 
-"${compose[@]}" up -d --no-deps --no-build --no-recreate desktop
-actual=$(docker inspect -f '{{range .Mounts}}{{.Destination}} {{.Name}}{{println}}{{end}}' "$browser")
-for pair in /home/node:browser-home /home/node/.claude:claude-code-home /home/node/.config/Claude:claude-profile /home/workadmin:workadmin-home /workspace:workspace; do
-  grep -Fxq "${pair%:*} hk-browser-session_${pair#*:}" <<< "$actual" || { echo "Unexpected shared volume: $pair" >&2; exit 1; }
-done
-exec 8>&-
-gateway_ns=$(docker exec "$gateway" readlink /proc/self/ns/net)
-browser_ns=$(docker exec "$browser" readlink /proc/self/ns/net)
-test "$gateway_ns" = "$browser_ns"
-docker exec "$browser" test -S /run/desktop/session-bus
-docker exec "$browser" curl --retry 2 -4 --noproxy '*' -fsS --max-time 10 -o /dev/null https://api.ipify.org/
-# Unlock the persistent login keyring once when the desktop container is ready,
-# so Claude works seamlessly whether launched from Start Menu or WSLg Dashboard.
-if docker exec "$browser" test -x /usr/bin/gnome-keyring-daemon 2>/dev/null; then
-  /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -File "$(wslpath -w "$root/gnome-wslg/Unlock-Claude-Keyring.ps1")" -Container "$browser" >/dev/null 2>&1 || true
+  "${compose[@]}" up -d --no-deps --no-build --no-recreate desktop
+  actual=$(docker inspect -f '{{range .Mounts}}{{.Destination}} {{.Name}}{{println}}{{end}}' "$browser")
+  for pair in /home/node:browser-home /home/node/.claude:claude-code-home /home/node/.config/Claude:claude-profile /home/workadmin:workadmin-home /workspace:workspace; do
+    grep -Fxq "${pair%:*} hk-browser-session_${pair#*:}" <<< "$actual" || { echo "Unexpected shared volume: $pair" >&2; exit 1; }
+  done
+  exec 8>&-
+  gateway_ns=$(docker exec "$gateway" readlink /proc/self/ns/net)
+  browser_ns=$(docker exec "$browser" readlink /proc/self/ns/net)
+  test "$gateway_ns" = "$browser_ns"
+  docker exec "$browser" test -S /run/desktop/session-bus
+  docker exec "$browser" curl --retry 2 -4 --noproxy '*' -fsS --max-time 10 -o /dev/null https://api.ipify.org/
+  # Unlock the persistent login keyring once when the desktop container is ready,
+  # so Claude works seamlessly whether launched from Start Menu or WSLg Dashboard.
+  if docker exec "$browser" test -x /usr/bin/gnome-keyring-daemon 2>/dev/null; then
+    /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -File "$(wslpath -w "$root/gnome-wslg/Unlock-Claude-Keyring.ps1")" -Container "$browser" >/dev/null 2>&1 || true
+  fi
 fi
 if [[ "$app" == prepare ]]; then
   exit 0
@@ -102,7 +123,9 @@ docker exec "$browser" sh -ec 'command -v "$1" >/dev/null' sh "${command[0]}"
 if [[ "$app" == firefox ]]; then
   docker exec -d "${display_args[@]}" "$browser" setpriv --no-new-privs sh -c 'exec "$@" > /tmp/upstream-firefox-launch.log 2>&1' sh "${command[@]}"
 else
-  /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -File "$(wslpath -w "$root/gnome-wslg/Unlock-Claude-Keyring.ps1")" -Container "$browser"
+  if "$warm_ready" && docker exec "$browser" test -x /usr/bin/gnome-keyring-daemon 2>/dev/null; then
+    /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -File "$(wslpath -w "$root/gnome-wslg/Unlock-Claude-Keyring.ps1")" -Container "$browser" >/dev/null 2>&1 || true
+  fi
   command+=(--password-store=gnome-libsecret)
   exec docker exec -d "${display_args[@]}" "$browser" setpriv --no-new-privs "${command[@]}"
 fi
