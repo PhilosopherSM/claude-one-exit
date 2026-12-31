@@ -148,6 +148,18 @@ class TestUpstreamGenerator(unittest.TestCase):
             self.assertTrue((tmp_dir / "active-nodes.local.json").is_file())
 
 
+class TestT3ClaudeBridge(unittest.TestCase):
+    def test_host_to_container_path_mapping(self) -> None:
+        bridge = _load_module("t3_claude_bridge", REPO_ROOT / "scripts" / "t3-claude-bridge.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp).resolve()
+            sub = root / "my-proj" / "src"
+            sub.mkdir(parents=True)
+            self.assertEqual(bridge.map_host_path_to_container(root, root), "/export")
+            self.assertEqual(bridge.map_host_path_to_container(sub, root), "/export/my-proj/src")
+            self.assertIsNone(bridge.map_host_path_to_container(root.parent, root))
+
+
 class TestProfileAndScripts(unittest.TestCase):
     def test_profile_py_list(self) -> None:
         res = subprocess.run(
