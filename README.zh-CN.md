@@ -58,7 +58,7 @@ sudo apt update && sudo apt install -y claude-one-exit
    python3 scripts/configure.py
    ```
    *（也可执行 `python3 scripts/configure.py --defaults` 一键写入纽约默认配置。）*
-2. 在 **Ubuntu WSL 终端** 执行 `bash setup.sh`（或在 Windows 直接双击 `Setup.cmd`）。已内置 [Better Weston](https://github.com/PhilosopherSM/better-weston) 0.1.0 的启动与显示诊断模块，无需另行下载。可在 **About One Exit** 中查看图形传输模式和配置刷新率，也可执行 `python3 gnome-wslg/one-exit-app.py --display-status`。安装不会替换 WSLg 系统镜像或 Windows 输入法插件。WSLg Dashboard 可选，使用 `bash setup.sh --with-dashboard` 可一并安装。
+2. 源码安装请在 Ubuntu WSL 终端执行 `bash setup.sh` 或双击 `Setup.cmd`。APT 安装后用普通用户执行 `claude-one-exit-setup`，配置保存在 `${XDG_DATA_HOME:-$HOME/.local/share}/claude-one-exit/workbench`。**WSLg Dashboard 可选，默认 Yes**，回车安装；只用命令行可加 `--without-dashboard`。`--with-dashboard` 会在 Dashboard 安装失败时报告错误。内置 [Better Weston](https://github.com/PhilosopherSM/better-weston) 0.1.0 的启动与诊断模块，在 **About One Exit** 中可查看传输模式和配置刷新率。不会替换系统镜像或输入法插件。内部 Mihomo 的 HTTP 端口为 `7890`，与 Windows 当前代理设置相互独立。
 3. 按提示在网关容器内完成 Tailscale 登录，并输入第 1 步的出口节点 IPv4（`100.x.y.z`）。
 4. 脚本会自动构建镜像、初始化持久化数据卷，并将本机配置写入 `direct/exit-node.local` 与 `direct/export-dir.local`。
 
@@ -103,6 +103,10 @@ sudo apt update && sudo apt install -y claude-one-exit
    %LOCALAPPDATA%\ClaudeOneExit\bin\claude-one-exit-bridge.exe
    ```
 4. 在 T3 Code 中打开共享导出目录（如 `D:\DockerCopy`）下的项目即可。桥接脚本 [`scripts/t3-claude-bridge.py`](scripts/t3-claude-bridge.py) 会自动完成 `D:\DockerCopy` ↔ `/export` 路径映射、同步探活 `--settings` 临时文件并自动定位容器内 `claude` CLI，全程零防火墙改动。
+
+**空闲后续聊**：T3 Code 0.1.18 在传递 `--resume` 前会先查 Windows 本地会话。桥接器在 Docker 中核实 SDK 消息后，仅将记录类型、会话 UUID 和消息 UUID 写入 `%USERPROFILE%\.claude\projects\-one-exit-t3`（自定义 `CLAUDE_CONFIG_DIR` 时使用该目录下的对应路径）。索引不含正文，续聊仍需原 Docker 卷。跨提供商切换时仍可能发生上下文交接。要为已有会话补索引，可在工作区运行时执行桥接程序并传入 `--bridge-index-session <会话 UUID>`。
+
+**可选：自动发现 Desktop Code 历史**。启动工作区前创建空文件 `%LOCALAPPDATA%\ClaudeOneExit\desktop-history.enabled` 即可启用 `scripts/t3_history.py`。程序把 `/export` 下 Desktop Code 项目的可见对话、标题和标识符同步到 `%USERPROFILE%\.claude\projects\-one-exit-desktop`（或自定义 Claude 目录）。这是本地明文副本，包含聊天里直接输入的敏感信息，不含工具输出、思考块和附件。程序每 12 秒检查一次变化，容器停止时退出。删除标记文件会阻止下次启动，已有副本保留。在 T3 Code 的**设置 → 项目 → 打开**中扫描并导入。T3 0.1.18 导入近期会话，每条最多展示 200 条消息；续聊仍使用 Docker 卷中的原始记录。
 
 #### 方式 B：Windows 开始菜单与 [WSLg Dashboard](https://github.com/PhilosopherSM/wslg-dashboard) *（需要使用 Claude Desktop、Firefox 等 Linux GUI 应用时）*
 1. **创建 Windows 开始菜单快捷方式**（在 **Windows PowerShell** 执行）：自动从 SVG 生成 `.ico` 图标，并生成 **One Exit**、**Claude (Docker)**、**Firefox (Docker)**、**Terminal (Docker)** 快捷入口：

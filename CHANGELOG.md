@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.2.2 (2027-01-02)
+
+- **Setup:** Press Enter to install the recommended WSLg Dashboard, or select No / pass `--without-dashboard` for a smaller install. An existing launcher is reused. An optional download failure does not invalidate an otherwise successful workspace setup.
+- **Display:** Better Weston startup checks run before GTK initializes. About shows the graphics transport and configured refresh rate. `one-exit --display-status` also works without a GUI. This release leaves the system image and input plugin untouched.
+- **T3 Code:** Windows can discover the ID of a persisted SDK session after the provider goes idle. Optional history discovery exports visible Desktop Code messages to a private local directory. Read the privacy and retention notes in the README before enabling it.
+- **Proxy:** Recheck the configured exit, network namespace and all five shared volumes on warm launches. Reopening the node selector prefers the selected local file over a stale cached subscription.
+- **Packaging:** The Debian package uses tracked source files and runs from a per-user workbench. Existing source checkouts keep their original settings. Do not switch a live Docker workspace between two installations.
+
+### Verification limits
+
+Native session discovery and resume options were checked offline. A live paid turn, an upgrade on a fresh Windows machine and a production TSF plugin change are outside this release's verification.
+
 ## v0.2.1 (2026-12-31)
 
 ### Highlights

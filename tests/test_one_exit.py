@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import importlib.util
+import json
+import os
 import pathlib
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 import yaml
 
@@ -19,6 +22,33 @@ def _load_module(name: str, path: pathlib.Path):
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+class TestWslgStartup(unittest.TestCase):
+    def test_placeholder_then_real_output(self) -> None:
+        repo = mock.MagicMock()
+        repo.Gtk.Window = object
+        with mock.patch.dict('sys.modules', {'gi': mock.MagicMock(), 'gi.repository': repo}), mock.patch.dict(os.environ):
+            app = _load_module('one_exit_app', REPO_ROOT / 'gnome-wslg' / 'one-exit-app.py').better_weston
+        with tempfile.TemporaryDirectory() as tmp:
+            log = pathlib.Path(tmp) / 'weston.log'
+            self.assertFalse(app.wslg_copy_mode(log))
+            log.write_bytes(b'[00:00] RDP backend: use_gfxredir = 0\n')
+            self.assertTrue(app.wslg_copy_mode(log))
+            log.write_bytes(b'[00:00] RDP backend: use_gfxredir = 1\n')
+            self.assertFalse(app.wslg_copy_mode(log))
+            log.write_bytes(b'Head mode change:rdp-0 NEW width:0, height:0, scale:1\n')
+
+            def publish_output(_delay):
+                with log.open('ab') as stream:
+                    stream.write(b'Head mode change:rdp-0 NEW width:1920, height:1080, scale:2\n')
+
+            with mock.patch.object(app.time, 'sleep', side_effect=publish_output) as pause:
+                app.wait_for_wslg_layout(log, timeout=1)
+                pause.assert_called_once()
+                app.wait_for_wslg_layout(log)
+                app.wait_for_wslg_layout(log.with_suffix('.missing'))
+                pause.assert_called_once()
 
 
 class TestUpstreamGenerator(unittest.TestCase):
@@ -149,6 +179,35 @@ class TestUpstreamGenerator(unittest.TestCase):
 
 
 class TestT3ClaudeBridge(unittest.TestCase):
+    def test_resume_id_preserved_and_fork_uses_new_id(self) -> None:
+        bridge = _load_module('bridge', REPO_ROOT / 'scripts/t3-claude-bridge.py')
+        original, fork = str(bridge.uuid.uuid4()), str(bridge.uuid.uuid4())
+        args = ['--resume', original, '--settings', '{"showThinkingSummaries":true}']
+        self.assertEqual(bridge.session_id_arg(args), original)
+        self.assertEqual(bridge.translate_args(args, REPO_ROOT, 'docker', 'box'), (args, []))
+        self.assertEqual(bridge.session_id_arg([*args, '--session-id=' + fork]), fork)
+        self.assertIsNone(bridge.session_id_arg(['--resume', '../bad']))
+        self.assertIsNone(bridge.session_id_arg(['--resume']))
+
+    def test_session_index_only_exports_verified_identifiers(self) -> None:
+        bridge = _load_module('bridge', REPO_ROOT / 'scripts/t3-claude-bridge.py')
+        sid, message = str(bridge.uuid.uuid4()), str(bridge.uuid.uuid4())
+        row = {'sessionId': sid, 'type': 'user', 'uuid': message}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {'CLAUDE_CONFIG_DIR': tmp}), mock.patch.object(bridge.subprocess, 'run') as run:
+            dest = pathlib.Path(tmp) / 'projects' / '-one-exit-t3' / (sid + '.jsonl')
+            run.return_value.returncode = 0
+            for invalid in ({}, dict(row, sessionId=message), dict(row, type='system')):
+                run.return_value.stdout = json.dumps(invalid).encode()
+                self.assertFalse(bridge.sync_session_index('docker', 'box', sid))
+                self.assertFalse(dest.exists())
+            run.return_value.stdout = json.dumps(dict(row, message='private')).encode()
+            self.assertTrue(bridge.sync_session_index('docker', 'box', sid))
+            self.assertEqual(json.loads(dest.read_text()), row)
+            self.assertEqual(run.call_args.kwargs['stdin'], subprocess.DEVNULL)
+            run.reset_mock()
+            self.assertTrue(bridge.sync_session_index('docker', 'box', sid))
+            run.assert_not_called()
+
     def test_host_to_container_path_mapping(self) -> None:
         bridge = _load_module("t3_claude_bridge", REPO_ROOT / "scripts" / "t3-claude-bridge.py")
         with tempfile.TemporaryDirectory() as tmp:
@@ -162,7 +221,61 @@ class TestT3ClaudeBridge(unittest.TestCase):
             self.assertIsNone(bridge.map_host_path_to_container('{"showThinkingSummaries":true}', root))
 
 
+class TestDesktopHistory(unittest.TestCase):
+    def test_export_only_conversation_text_and_preserve_fork_id(self):
+        history = _load_module('history', REPO_ROOT / 'scripts/t3_history.py')
+        reader = {'__name__': 'test_reader'}
+        exec(history.READER, reader)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp).resolve()
+            sid = str(history.uuid.uuid4())
+            source = root / (sid + '.jsonl')
+            dest = root / 'discovery'
+            row = dict(type='user', entrypoint='claude-desktop', sessionId='ancestor', cwd='/export',
+                       message={'content': 'question'})
+            response = dict(row, type='assistant', message={'content': [
+                {'type': 'text', 'text': 'answer'}, {'type': 'thinking', 'text': 'private'},
+                {'type': 'tool_result', 'content': 'private'}]})
+            source.write_text('\n'.join(map(json.dumps, [row, response, dict(row, isMeta=True)])))
+            data = [source.stat().st_mtime, *reader['read_chat'](source)]
+            self.assertTrue(history.publish(data, root, dest))
+            self.assertFalse(history.publish(data, root, dest))
+            text = (dest / source.name).read_text()
+            self.assertNotIn('private', text)
+            records = [json.loads(s) for s in text.splitlines()]
+            self.assertEqual([r['message']['content'] for r in records], ['question', 'answer'])
+            self.assertTrue(all(r['sessionId'] == sid and r['cwd'] == str(root) for r in records))
+            data[2] = '/export/../outside'
+            with self.assertRaises(ValueError):
+                history.publish(data, root, dest)
+            source.write_text(json.dumps(dict(row, entrypoint='sdk-cli')))
+            self.assertIsNone(reader['read_chat'](source))
+
+
 class TestProfileAndScripts(unittest.TestCase):
+    @unittest.skipUnless(os.name == 'posix', 'Bash installer')
+    def test_dashboard_default_and_opt_out(self):
+        import pty
+        import shutil
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            script = root / 'setup-dashboard.sh'
+            shutil.copyfile(REPO_ROOT / 'scripts' / script.name, script)
+            (root / 'connect-wslg-dashboard.sh').write_text('echo installed\n')
+            for args, answer, expected in [([], b'\n', True), ([], b'n\n', False),
+                                           (['--without-dashboard'], b'\n', False),
+                                           (['--with-dashboard'], b'n\n', True),
+                                           (['--check'], b'\n', False)]:
+                master, slave = pty.openpty()
+                try:
+                    os.write(master, answer)
+                    result = subprocess.run(['bash', str(script), *args], stdin=slave, capture_output=True,
+                                            check=True, timeout=4)
+                    self.assertEqual(b'installed' in result.stdout, expected)
+                finally:
+                    os.close(master)
+                    os.close(slave)
+
     def test_profile_py_list(self) -> None:
         res = subprocess.run(
             ["python3", str(REPO_ROOT / "profile.py"), "--list"],
@@ -200,8 +313,6 @@ class TestProfileAndScripts(unittest.TestCase):
             text = cfg_file.read_text(encoding="utf-8")
             self.assertIn("custom:one-exit-claude", text)
 
-
-import os
 
 if __name__ == "__main__":
     unittest.main()

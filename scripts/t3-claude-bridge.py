@@ -8,11 +8,13 @@ all three agents inside the exact same Local environment for mid-thread switchin
 
 from __future__ import annotations
 
+import json
 import os
 import pathlib
 import shutil
 import subprocess
 import sys
+import threading
 import uuid
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -105,6 +107,90 @@ def find_running_container(docker: str) -> str | None:
     return None
 
 
+def session_id_arg(args: list[str]) -> str | None:
+    """A fork's --session-id takes precedence over its --resume source."""
+    for flag in ('--session-id', '--resume', '-r'):
+        for i, arg in enumerate(args):
+            if arg == flag and i + 1 < len(args):
+                value = args[i + 1]
+            elif arg.startswith(flag + '='):
+                value = arg[len(flag) + 1:]
+            else:
+                continue
+            try:
+                canonical = str(uuid.UUID(value))
+            except ValueError:
+                return None
+            return canonical if value == canonical else None
+    return None
+
+
+# T3's Windows adapter checks projects/*/<session>.jsonl BEFORE starting the
+# CLI with --resume. Export only metadata from one persisted SDK message. Never
+# read Claude Desktop sessions, credentials or message bodies into Windows.
+_READ_SESSION_INDEX = r'''
+import json, pathlib, sys
+sid = sys.argv[1]
+root = pathlib.Path('/home/node/.claude/projects')
+for path in root.glob('*/' + sid + '.jsonl'):
+    if path.is_symlink() or path.parent.is_symlink() or not path.is_file():
+        continue
+    with path.open('rb') as stream:
+        for raw in stream:
+            try:
+                row = json.loads(raw)
+            except (ValueError, UnicodeError):
+                continue
+            if not isinstance(row, dict) or row.get('sessionId') != sid or row.get('entrypoint') != 'sdk-cli':
+                continue
+            if row.get('type') in ('user', 'assistant') and not row.get('isMeta') and row.get('message'):
+                print(json.dumps({k:row.get(k) for k in ('type', 'sessionId', 'uuid')}))
+                sys.exit(0)
+sys.exit(1)
+'''
+
+
+def sync_session_index(docker: str, container: str, sid: str) -> bool:
+    if session_id_arg(['--session-id', sid]) != sid:
+        return False
+    config = os.environ.get('CLAUDE_CONFIG_DIR', '').strip()
+    root = pathlib.Path(config) if config else pathlib.Path.home() / '.claude'
+    directory = root / 'projects' / '-one-exit-t3'
+    dest = directory / (sid + '.jsonl')
+    try:
+        if (root / 'projects' / '-one-exit-desktop' / dest.name).is_file():
+            return True
+        if dest.is_file() and dest.stat().st_size:
+            return True
+        result = subprocess.run(
+            [docker, 'exec', '-u', 'node', container, 'python3', '-c', _READ_SESSION_INDEX, sid],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            timeout=6, check=False,
+        )
+        if result.returncode or len(result.stdout) > 512:
+            return False
+        row = json.loads(result.stdout)
+        if (not isinstance(row, dict) or row.get('type') not in ('user', 'assistant')
+                or row.get('sessionId') != sid or not isinstance(row.get('uuid'), str)
+                or str(uuid.UUID(row['uuid'])) != row['uuid']):
+            return False
+        index = {k: row[k] for k in ('type', 'sessionId', 'uuid')}
+        directory.mkdir(parents=True, exist_ok=True)
+        with dest.open('x', encoding='utf-8') as stream:
+            stream.write(json.dumps(index) + '\n')
+        return True
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+
+
+def index_when_persisted(docker: str, container: str, sid: str, done: threading.Event) -> None:
+    # A query can stay open across turns. Index as soon as the first user
+    # record exists, even if the SDK later kills the bridge on idle timeout.
+    for delay in (1, 2, 4, 8, 15, 30, 60, 120):
+        if done.wait(delay) or sync_session_index(docker, container, sid):
+            return
+
+
 def translate_args(
     args: list[str],
     export_root: pathlib.Path,
@@ -188,6 +274,9 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
+    if args[:1] == ['--bridge-index-session']:
+        return 0 if len(args) == 2 and sync_session_index(docker, container, args[1]) else 1
+
     container_cwd = map_host_path_to_container(os.getcwd(), export_root) or "/workspace"
     translated_args, temp_files = translate_args(args, export_root, docker, container)
 
@@ -237,6 +326,10 @@ def main(argv: list[str] | None = None) -> int:
     cmd.extend(translated_args)
 
     proc = subprocess.Popen(cmd, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr)
+    sid = session_id_arg(args)
+    done = threading.Event()
+    if sid:
+        threading.Thread(target=index_when_persisted, args=(docker, container, sid, done), daemon=True).start()
     try:
         return proc.wait()
     except KeyboardInterrupt:
@@ -247,6 +340,9 @@ def main(argv: list[str] | None = None) -> int:
             proc.kill()
             return 130
     finally:
+        done.set()
+        if sid:
+            sync_session_index(docker, container, sid)
         if temp_files:
             subprocess.run(
                 [docker, "exec", "-u", "0:0", container, "rm", "-f", *temp_files],

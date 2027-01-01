@@ -2,6 +2,11 @@
 set -euo pipefail
 root=$(dirname "$(realpath "$0")")
 cd "$root"
+case "${1:-}" in
+    ''|--check|--with-dashboard|--without-dashboard) ;;
+    *) echo 'Usage: setup.sh [--check|--with-dashboard|--without-dashboard]' >&2; exit 2 ;;
+esac
+[[ $# -le 1 ]] || { echo 'Choose one setup option.' >&2; exit 2; }
 [[ $(id -u) == 1000 && $(id -g) == 1000 ]] || { echo 'Use the default Ubuntu user (UID/GID 1000).'; exit 1; }
 docker info >/dev/null || { echo 'Enable Ubuntu in Docker Desktop > Settings > Resources > WSL integration.'; exit 1; }
 test -S /mnt/wslg/runtime-dir/wayland-0 || { echo 'Enable WSLg GUI support in Ubuntu.'; exit 1; }
@@ -54,11 +59,4 @@ bash direct/desktop/Init-New-Volumes.sh
 bash gnome-wslg/Open-Docker-App.sh prepare --check --apply
 python3 profile.py --list
 
-if [[ "${1:-}" == "--with-dashboard" ]]; then
-    bash scripts/connect-wslg-dashboard.sh
-elif [[ -t 0 ]]; then
-    read -rp 'Install the optional WSLg Dashboard app launcher? [y/N] ' install_dash
-    if [[ "$install_dash" == [Yy] ]]; then
-        bash scripts/connect-wslg-dashboard.sh
-    fi
-fi
+bash scripts/setup-dashboard.sh "${1:-}"

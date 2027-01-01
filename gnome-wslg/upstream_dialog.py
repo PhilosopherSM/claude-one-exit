@@ -180,19 +180,19 @@ class NodesPanel(Gtk.Box):
         self.pack_start(footer, False, False, 0)
 
     def ensure_loaded(self) -> None:
-        """Lazy-load cached local subscription (or active provider fallback) on open."""
+        """Prefer the selected local profile so external updates appear on reopen."""
         if self._initialized:
             return
         self._initialized = True
         cached = self.upstream_dir / "subscription.local.yaml"
-        if cached.is_file():
-            self._load_local_async(cached)
-            return
         if self._initial_src and not (self._initial_src.startswith("http://") or self._initial_src.startswith("https://")):
             p = pathlib.Path(_normalize_source_path(self._initial_src))
             if p.is_file():
                 self._load_local_async(p)
                 return
+        if cached.is_file():
+            self._load_local_async(cached)
+            return
         # Fallback: show currently active failover nodes so the list is never blank
         active_provider = self.upstream_dir / "generated-provider.local.yaml"
         if active_provider.is_file():

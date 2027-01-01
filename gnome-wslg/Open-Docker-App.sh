@@ -131,6 +131,9 @@ if [[ "$app" != terminal && "$app" != prepare ]]; then
     docker exec "$browser" sh -ec 'command -v "$1" >/dev/null' sh "${command[0]}" ||
         { printf '%s is missing. Add its package in workbench.local.toml and rerun Setup.cmd.\n' "${command[0]}" >&2; exit 1; }
 fi
+if ! "$check" && command -v python.exe >/dev/null && [[ -f "$launcher_dir/../scripts/t3_history.py" ]]; then
+    python.exe "$(wslpath -w "$launcher_dir/../scripts/t3_history.py")" "$browser" --start >/dev/null 2>&1 || true
+fi
 if "$check" || [ "$app" = prepare ]; then exit 0; fi
 if [[ "$app" == claude ]]; then
     docker exec "$browser" test -x /usr/bin/gnome-keyring-daemon || {

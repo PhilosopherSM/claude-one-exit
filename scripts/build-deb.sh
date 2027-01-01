@@ -4,7 +4,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${1:-0.2.1}"
+VERSION="${1:-0.2.2}"
 PKG="claude-one-exit"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
@@ -18,17 +18,11 @@ mkdir -p \
   "$STAGE/usr/share/pixmaps" \
   "$STAGE/usr/share/icons/hicolor/scalable/apps"
 
-# Copy tracked/clean project files (never include local secrets or .env)
-for dir in direct upstream-proxy gnome-wslg scripts assets; do
-  if [[ -d "$ROOT_DIR/$dir" ]]; then
-    cp -a "$ROOT_DIR/$dir" "$APP_DIR/"
-  fi
-done
-for f in profile.py setup.sh workbench.example.toml LICENSE README.md README.zh-CN.md CHANGELOG.md; do
-  if [[ -f "$ROOT_DIR/$f" ]]; then
-    cp -a "$ROOT_DIR/$f" "$APP_DIR/"
-  fi
-done
+# Package the commit, never the contents of a live workbench. This excludes
+# generated profiles and local credentials even when a filename is unfamiliar.
+git -C "$ROOT_DIR" archive HEAD -- direct upstream-proxy gnome-wslg scripts assets \
+  profile.py setup.sh workbench.example.toml LICENSE README.md README.zh-CN.md CHANGELOG.md \
+  | tar -xf - -C "$APP_DIR"
 
 # Strip any local/untracked runtime artifacts from the staging tree
 find "$APP_DIR" -type f \( \
@@ -54,18 +48,9 @@ pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(sys.argv[1], 256, 256, True)
 pb.savev(sys.argv[2], "png", [], [])
 PYEOF
 
-cat > "$STAGE/usr/bin/one-exit" << 'EOF'
-#!/usr/bin/env bash
-exec /usr/bin/python3 /usr/lib/claude-one-exit/gnome-wslg/one-exit-app.py "$@"
-EOF
-chmod 0755 "$STAGE/usr/bin/one-exit"
-
-cat > "$STAGE/usr/bin/claude-one-exit-setup" << 'EOF'
-#!/usr/bin/env bash
-cd /usr/lib/claude-one-exit
-exec /usr/bin/env bash /usr/lib/claude-one-exit/setup.sh "$@"
-EOF
-chmod 0755 "$STAGE/usr/bin/claude-one-exit-setup"
+git -C "$ROOT_DIR" rev-parse HEAD > "$APP_DIR/.package-revision"
+install -m 0755 "$APP_DIR/scripts/package-launcher.sh" "$STAGE/usr/bin/one-exit"
+ln -s one-exit "$STAGE/usr/bin/claude-one-exit-setup"
 
 cat > "$STAGE/usr/share/applications/one-exit.desktop" << 'EOF'
 [Desktop Entry]
@@ -84,7 +69,7 @@ Version: $VERSION
 Section: utils
 Priority: optional
 Architecture: all
-Depends: python3, python3-gi, gir1.2-gtk-3.0, python3-yaml, adwaita-icon-theme
+Depends: python3, python3-gi, gir1.2-gtk-3.0, python3-yaml, adwaita-icon-theme, git, wl-clipboard
 Maintainer: Claude One Exit Contributors
 Description: Fail-closed single-exit WSLg + Docker workbench & One Exit control panel
  Isolated WSLg + Docker workbench on Windows with zero-leak single-exit routing

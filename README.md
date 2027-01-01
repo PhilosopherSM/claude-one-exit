@@ -25,7 +25,7 @@ English | [简体中文](README.zh-CN.md)
 
 ## Features
 
-One Exit includes the [Better Weston](https://github.com/PhilosopherSM/better-weston) 0.1.0 runtime for WSLg startup and display diagnostics. Open **About One Exit** or run `python3 gnome-wslg/one-exit-app.py --display-status` to inspect the transport and configured refresh rate. The runtime needs no separate download. It does not install a system image or replace the Windows IME plugin. WSLg Dashboard is optional; use `bash setup.sh --with-dashboard` to include it.
+One Exit includes the [Better Weston](https://github.com/PhilosopherSM/better-weston) 0.1.0 runtime for WSLg startup and display diagnostics. Open **About One Exit** or run `one-exit --display-status` after package installation. Setup does not replace the WSLg system image or Windows IME plugin. **WSLg Dashboard is optional and defaults to Yes.** Press Enter to accept, or use `bash setup.sh --without-dashboard` for a CLI-only workspace. `--with-dashboard` makes a failed Dashboard install a setup error.
 
 - **Fail-closed single-exit routing** — Default `OUTPUT DROP` firewall, cgroup-scoped gateway exception, IPv6 disabled, and RFC1918/LAN egress blocked. Supports **Direct** and **Upstream Proxy ([Mihomo](https://github.com/MetaCubeX/mihomo))** modes with `MATCH,REJECT`, `dns.enable: false`, host-resolved IPv4 endpoints, built-in subscription & node latency picker, and 3-node automatic failover (`max-failed-times: 2`).
 - **[T3 Code](https://github.com/pingdotgg/t3code) hybrid multi-agent bridge** — Run **Codex** and **OpenCode** natively on Windows while routing **only Claude Code** through the fail-closed Docker Tailscale exit inside the **same T3 Code thread** for seamless mid-thread model switching, with zero Linux GUI required.
@@ -45,6 +45,7 @@ One Exit includes the [Better Weston](https://github.com/PhilosopherSM/better-we
 echo "deb [trusted=yes] https://philosophersm.github.io/claude-one-exit stable main" | sudo tee /etc/apt/sources.list.d/claude-one-exit.list
 sudo apt update && sudo apt install -y claude-one-exit
 ```
+After configuring your exit node, run `claude-one-exit-setup` as your regular WSL user. Packaged installations maintain a private working copy at `${XDG_DATA_HOME:-$HOME/.local/share}/claude-one-exit/workbench`. Package upgrades refresh shipped files and retain local settings. Source checkouts continue to use their own directory. The internal Mihomo HTTP listener uses port `7890`; the Windows system proxy is independent.
 *(Or download `claude-one-exit.deb` from [Releases](https://github.com/PhilosopherSM/claude-one-exit/releases), or `git clone` this repository directly.)*
 
 ### Step 1: Prepare Your Tailscale Exit Node
@@ -105,6 +106,10 @@ Switch between **Codex**, **OpenCode** (running natively on Windows), and **Clau
    %LOCALAPPDATA%\ClaudeOneExit\bin\claude-one-exit-bridge.exe
    ```
 4. Open any project under your shared Export Folder (e.g. `D:\DockerCopy`). The bridge (`scripts/t3-claude-bridge.py`) maps host paths to `/export/...`, syncs temporary `--settings` files, auto-locates the container's `claude` CLI, and streams stdio directly over `docker.exe` with zero firewall changes.
+
+**Resuming after idle:** T3 Code 0.1.18 checks for a local conversation before launching Claude with `--resume`. The bridge writes only the type, session UUID and message UUID of a verified Docker SDK record under `%USERPROFILE%\.claude\projects\-one-exit-t3` (or the configured `CLAUDE_CONFIG_DIR`). The index is not a transcript backup. Resume requires the original Docker volume. Switching providers can still trigger a context handoff. To index an existing session, run the bridge with `--bridge-index-session <session-uuid>` while the workspace is running.
+
+**Optional Desktop Code history:** Create the empty file `%LOCALAPPDATA%\ClaudeOneExit\desktop-history.enabled` before starting a workspace to enable `scripts/t3_history.py`. It copies visible user and assistant text, titles and identifiers from Desktop Code projects under `/export` to `%USERPROFILE%\.claude\projects\-one-exit-desktop` (or the configured Claude home). This creates local plaintext copies, including any secrets typed in chat. Tool output, thinking blocks and attachments are excluded. The helper checks for changes every 12 seconds until the container stops. Deleting the marker disables future starts; existing copies remain. In T3 Code, use **Settings → Projects → Open** to scan and import. T3 0.1.18 imports recent sessions and displays at most 200 messages per thread. The Docker volume remains authoritative for resume.
 
 #### Option B: Windows Start Menu & [WSLg Dashboard](https://github.com/PhilosopherSM/wslg-dashboard) *(When you need Linux GUI apps like Claude Desktop or Firefox)*
 1. **Install Windows Start Menu shortcuts** *(in Windows PowerShell)* to render `.ico` files from project SVGs and create **One Exit**, **Claude (Docker)**, **Firefox (Docker)**, and **Terminal (Docker)**:

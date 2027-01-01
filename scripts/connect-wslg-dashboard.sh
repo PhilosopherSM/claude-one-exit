@@ -10,6 +10,10 @@ CFG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/wslg-dashboard"
 CFG_FILE="$CFG_DIR/config.json"
 
 install_dashboard() {
+  if command -v wslg-dashboard >/dev/null || [[ -x "$HOME/.local/bin/wslg-dashboard" ]]; then
+    echo 'Using the installed WSLg Dashboard.'
+    return 0
+  fi
   if [[ -x "$SIBLING_DASHBOARD/install.sh" ]]; then
     bash "$SIBLING_DASHBOARD/install.sh"
     return 0
