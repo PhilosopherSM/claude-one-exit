@@ -25,6 +25,8 @@ English | [简体中文](README.zh-CN.md)
 
 ## Features
 
+One Exit includes the [Better Weston](https://github.com/PhilosopherSM/better-weston) 0.1.0 runtime for WSLg startup and display diagnostics. Open **About One Exit** or run `python3 gnome-wslg/one-exit-app.py --display-status` to inspect the transport and configured refresh rate. The runtime needs no separate download. It does not install a system image or replace the Windows IME plugin. WSLg Dashboard is optional; use `bash setup.sh --with-dashboard` to include it.
+
 - **Fail-closed single-exit routing** — Default `OUTPUT DROP` firewall, cgroup-scoped gateway exception, IPv6 disabled, and RFC1918/LAN egress blocked. Supports **Direct** and **Upstream Proxy ([Mihomo](https://github.com/MetaCubeX/mihomo))** modes with `MATCH,REJECT`, `dns.enable: false`, host-resolved IPv4 endpoints, built-in subscription & node latency picker, and 3-node automatic failover (`max-failed-times: 2`).
 - **[T3 Code](https://github.com/pingdotgg/t3code) hybrid multi-agent bridge** — Run **Codex** and **OpenCode** natively on Windows while routing **only Claude Code** through the fail-closed Docker Tailscale exit inside the **same T3 Code thread** for seamless mid-thread model switching, with zero Linux GUI required.
 - **Shared persistent workspace & audio** — Direct and Upstream Proxy mount the same persistent volumes (Claude sessions, browser profile, workspace) guarded by a `flock` mutex, with WSLg PulseAudio speaker + microphone passthrough (`/mnt/wslg/PulseServer`) and your host folder mapped at `/export`.
@@ -138,11 +140,11 @@ Switch between **Codex**, **OpenCode** (running natively on Windows), and **Clau
 Copy [`workbench.example.toml`](workbench.example.toml) to `workbench.local.toml` to customize extra APT/npm packages, timezone, locale, or shared host mounts. Run `python3 profile.py --list` to inspect active settings.
 
 ### WSLg Display & Input Enhancements ([`docs/display.md`](docs/display.md))
-- **Fractional-DPI sharpness (`125% / 150% / 175%` monitors)** — Add `WESTON_RDP_FRACTIONAL_HI_DPI_SCALING=false` and `WESTON_RDP_FRACTIONAL_HI_DPI_SCALING_ROUNDUP=true` under `[system-distro-env]` in `%USERPROFILE%\.wslgconfig` (then run `wsl --shutdown`) so WSLg rounds fractional monitors up to crisp 2× rendering while leaving `100%` monitors untouched.
+- **Mixed-DPI displays** — WSLg can enlarge a 1× surface at 125% or 150%, softening text. On the tested Weston build, disabling fractional scaling and enabling `ROUNDUP` maps 125% to 1× and 150% or 175% to 2×. This changes window sizes across WSLg. See [display settings](docs/display.md).
 - **HiDPI pointer hotspot fix** (`patches/weston-hotspot.patch`) — Eliminates 200% scaling click offset in Weston.
 - **Taskbar icon matching** (`patches/weston-taskbar-app-id.patch`) — Preserves full Wayland `app_id` for native Windows taskbar icons.
-- **TSF direct-commit text bridge (`WSLDVCPlugin`)** — Forwards no-preedit Windows TSF text commits (`GetTextAndPropertyUpdates`), enabling both Windows IME Chinese punctuation and voice-to-text dictation tools (**Openless**, **Hex**, Windows Voice Typing) directly inside WSLg windows.
-- **Screenshot clipboard bridge** (`gnome-wslg/Bridge-Claude-Screenshot.ps1`) — Pastes Windows screenshots directly into Claude Desktop.
+- **Windows IME (`WSLDVCPlugin`)** — The deployed patch handles standalone Chinese punctuation. Better Weston's general dictation patch has been tested in isolation and still needs end-to-end validation in Claude.
+- **Screenshot clipboard bridge** (`gnome-wslg/Bridge-Claude-Screenshot.ps1`) — The legacy launcher starts this BMP-to-PNG helper. Current One Exit and Dashboard launch paths do not start it automatically.
 
 ### Documentation & Automated Tests
 - Setup & upgrade notes: [`docs/setup.md`](docs/setup.md)

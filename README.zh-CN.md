@@ -58,7 +58,7 @@ sudo apt update && sudo apt install -y claude-one-exit
    python3 scripts/configure.py
    ```
    *（也可执行 `python3 scripts/configure.py --defaults` 一键写入纽约默认配置。）*
-2. 在 **Ubuntu WSL 终端** 执行 `bash setup.sh`（或在 Windows 直接双击 `Setup.cmd`）。
+2. 在 **Ubuntu WSL 终端** 执行 `bash setup.sh`（或在 Windows 直接双击 `Setup.cmd`）。已内置 [Better Weston](https://github.com/PhilosopherSM/better-weston) 0.1.0 的启动与显示诊断模块，无需另行下载。可在 **About One Exit** 中查看图形传输模式和配置刷新率，也可执行 `python3 gnome-wslg/one-exit-app.py --display-status`。安装不会替换 WSLg 系统镜像或 Windows 输入法插件。WSLg Dashboard 可选，使用 `bash setup.sh --with-dashboard` 可一并安装。
 3. 按提示在网关容器内完成 Tailscale 登录，并输入第 1 步的出口节点 IPv4（`100.x.y.z`）。
 4. 脚本会自动构建镜像、初始化持久化数据卷，并将本机配置写入 `direct/exit-node.local` 与 `direct/export-dir.local`。
 
@@ -138,11 +138,11 @@ sudo apt update && sudo apt install -y claude-one-exit
 复制 [`workbench.example.toml`](workbench.example.toml) 为 `workbench.local.toml`，即可自定义附加软件包、时区、语言环境或共享宿主机目录。执行 `python3 profile.py --list` 查看生效配置。
 
 ### WSLg 显示与输入体验优化（[`docs/display.md`](docs/display.md)）
-- **小数缩放屏幕清晰度优化（`125% / 150% / 175%` 显示器）** — 在 `%USERPROFILE%\.wslgconfig` 的 `[system-distro-env]` 下写入 `WESTON_RDP_FRACTIONAL_HI_DPI_SCALING=false` 与 `WESTON_RDP_FRACTIONAL_HI_DPI_SCALING_ROUNDUP=true`（随后执行 `wsl --shutdown`），让小数缩放屏幕自动向上取整为 2× 原生高清渲染、消除锯齿，同时保持 100% 屏幕不变。
+- **多屏缩放** — 外屏为 125% 或 150% 时，WSLg 可能把 1× 画面放大，文字会变模糊。参考版本的 Weston 关闭小数缩放并启用 `ROUNDUP` 后，125% 对应 1×，150% 和 175% 对应 2×，会改变所有 WSLg 应用的窗口大小。详见[显示设置](docs/display.md)。
 - **高分屏指针热点精准对齐**（`patches/weston-hotspot.patch`）— 修复 Weston 200% 缩放下的点击偏移。
 - **任务栏图标精确匹配**（`patches/weston-taskbar-app-id.patch`）— 保留完整 Wayland `app_id`，消除任务栏图标回退。
-- **TSF Direct-Commit 文本桥接（`WSLDVCPlugin`）** — 转发无预编辑（no-preedit）Windows TSF 文本提交（`GetTextAndPropertyUpdates`），一次性解决微软拼音/小鹤双拼直出中文标点，以及 **Openless / Hex / Windows 语音输入** 等语音转文字工具直接上屏到 WSLg 窗口的问题。
-- **截图剪贴板桥接**（`gnome-wslg/Bridge-Claude-Screenshot.ps1`）— 支持把 Windows 截图无缝粘贴进 Claude Desktop。
+- **Windows 输入法（`WSLDVCPlugin`）** — 已部署的补丁支持独立中文标点。Better Weston 通用听写候选补丁已通过隔离测试，仍需在 Claude 中实际验证。
+- **截图剪贴板桥接**（`gnome-wslg/Bridge-Claude-Screenshot.ps1`）— 旧启动器会启动此 BMP 转 PNG 助手，当前 One Exit 和 Dashboard 不会自动启动它。
 
 ### 文档与自动化测试
 - 安装与升级说明：[`docs/setup.md`](docs/setup.md)

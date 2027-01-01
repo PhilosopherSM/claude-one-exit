@@ -57,7 +57,7 @@ python3 profile.py --list
 if [[ "${1:-}" == "--with-dashboard" ]]; then
     bash scripts/connect-wslg-dashboard.sh
 elif [[ -t 0 ]]; then
-    read -rp 'Install recommended WSLg Dashboard launcher (native Wayland app hub)? [Y/n] ' install_dash
+    read -rp 'Install the optional WSLg Dashboard app launcher? [y/N] ' install_dash
     if [[ "$install_dash" == [Yy] ]]; then
         bash scripts/connect-wslg-dashboard.sh
     fi

@@ -1,4 +1,5 @@
 * text=auto
+gnome-wslg/better_weston.py text eol=lf
 *.sh text eol=lf
 *.desktop text eol=lf
 Dockerfile* text eol=lf

@@ -37,6 +37,9 @@ find "$APP_DIR" -type f \( \
 \) -delete
 find "$APP_DIR" -type d -name '__pycache__' -exec rm -rf {} +
 
+# DrvFS can report the entire checkout as 0777. Never package writable code.
+chmod -R go-w "$APP_DIR"
+chmod 0644 "$APP_DIR/gnome-wslg/better_weston.py"
 chmod 0755 "$APP_DIR/setup.sh" "$APP_DIR/gnome-wslg/one-exit-app.py" \
   "$APP_DIR/gnome-wslg/Open-Upstream-Docker-App.sh" "$APP_DIR/gnome-wslg/Open-Docker-App.sh" \
   "$APP_DIR/scripts/t3-claude-bridge.py" "$APP_DIR/upstream-proxy/generate-upstream.py" 2>/dev/null || true

@@ -16,11 +16,23 @@ import subprocess
 import sys
 import threading
 
+SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+import better_weston
+
+if __name__ == "__main__" and sys.argv[1:] == ["--display-status"]:
+    print(json.dumps(better_weston.display_status()))
+    raise SystemExit(0)
+
 if os.path.exists("/mnt/wslg/runtime-dir/wayland-0"):
     _xdg = os.environ.get("XDG_RUNTIME_DIR", "")
     if not (_xdg and os.path.exists(os.path.join(_xdg, "wayland-0"))):
         os.environ["WAYLAND_DISPLAY"] = "/mnt/wslg/runtime-dir/wayland-0"
     os.environ.setdefault("GDK_BACKEND", "wayland")
+    # PyGObject connects to the compositor at import time.
+    if __name__ == "__main__" and sys.argv[1:] in ([], ["--demo"]) and os.environ['GDK_BACKEND'] == 'wayland':
+        better_weston.wait_for_wslg_layout()
 os.environ.setdefault("GTK_THEME", "Adwaita")
 
 import gi
@@ -29,7 +41,6 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk
 
-SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
 WORKBENCH_ROOT = SCRIPT_DIR.parent
 OUTPUTS_ROOT = WORKBENCH_ROOT.parent / "outputs"
 CONFIG_DIR = pathlib.Path.home() / ".config" / "one-exit"
@@ -319,7 +330,6 @@ class OneExitStatusWindow(Gtk.Window):
                 self.ui_scale = 1.0
         self.set_default_size(round(500 * self.ui_scale), 1)
         self.set_resizable(True)
-        self.set_position(Gtk.WindowPosition.CENTER)
 
         self.dark = THEME_FILE.is_file() and THEME_FILE.read_text(encoding="utf-8").strip() == "dark"
         self.css_provider = Gtk.CssProvider()
@@ -543,7 +553,14 @@ class OneExitStatusWindow(Gtk.Window):
         controls.pack_end(power_box, False, False, 0)
         root.pack_start(controls, False, False, 0)
 
-        self.toast = Gtk.Label(label="Start workspace here, then launch apps via WSLg Dashboard or Start Menu.", xalign=0)
+        if not demo and better_weston.wslg_copy_mode():
+            warning = Gtk.Label(label="WSLg copy mode: animations may stutter. Save work before restarting WSL.", xalign=0)
+            warning.set_line_wrap(True)
+            warning.set_max_width_chars(58)
+            warning.set_tooltip_text("Quit Linux apps and Docker Desktop, then run wsl --shutdown in PowerShell. This stops all WSL distributions.")
+            root.pack_start(warning, False, False, 0)
+
+        self.toast = Gtk.Label(label="Start your workspace here, then open an app from the Start menu.", xalign=0)
         self.toast.set_ellipsize(3)
         self.toast.get_style_context().add_class("toast-label")
         root.pack_start(self.toast, False, False, 0)
@@ -716,7 +733,12 @@ class OneExitStatusWindow(Gtk.Window):
         # Card 1: Project metadata
         proj_grid = Gtk.Grid(column_spacing=16, row_spacing=8)
         proj_grid.get_style_context().add_class("status-card")
+        display = better_weston.display_status()
+        transport = {'shared-memory': 'Shared memory', 'copy': 'Copy mode', 'unknown': 'Unknown'}[display['transport']]
+        if display['refresh_hz'] is not None:
+            transport += f" · {display['refresh_hz']:g} Hz configured"
         proj_rows = [
+            ("WSLg:", transport, None),
             ("License:", "MITNC-1.1", None),
             ("GitHub:", "PhilosopherSM/claude-one-exit", "https://github.com/PhilosopherSM/claude-one-exit"),
         ]
@@ -745,10 +767,11 @@ class OneExitStatusWindow(Gtk.Window):
         ack_grid = Gtk.Grid(column_spacing=14, row_spacing=8)
         ack_grid.get_style_context().add_class("status-card")
         ack_rows = [
+            ("Better Weston", f"Display runtime {better_weston.VERSION}", "https://github.com/PhilosopherSM/better-weston"),
             ("T3 Code", "Multi-agent coding client", "https://github.com/pingdotgg/t3code"),
             ("Mihomo", "Upstream proxy core", "https://github.com/MetaCubeX/mihomo"),
             ("Tailscale", "Single-exit mesh VPN", "https://github.com/tailscale/tailscale"),
-            ("WSLg Dashboard", "Companion GUI launcher", "https://github.com/PhilosopherSM/wslg-dashboard"),
+            ("WSLg Dashboard", "Optional app launcher", "https://github.com/PhilosopherSM/wslg-dashboard"),
         ]
         for idx, (name, role, url) in enumerate(ack_rows):
             btn = Gtk.Button(label=name)
@@ -1161,7 +1184,8 @@ class OneExitStatusWindow(Gtk.Window):
                 self._busy = False
                 self.refresh_status()
                 if res.returncode == 0:
-                    self.toast.set_text(f"{mode.title()} workspace is ready. Launch apps via WSLg Dashboard.")
+                    launcher = 'WSLg Dashboard' if self._dashboard_bin else 'the Start menu'
+                    self.toast.set_text(f"{mode.title()} workspace is ready. Launch apps from {launcher}.")
                 else:
                     err = (res.stderr or res.stdout or "startup failed").strip().splitlines()[-1]
                     self.toast.set_text(f"Start failed: {err}")
